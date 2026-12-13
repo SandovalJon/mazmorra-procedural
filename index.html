@@ -567,7 +567,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.4';
+    var GAME_VERSION = 'v2.5';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -626,6 +626,247 @@
       step:  function(){ beep(70, .03, 'sine', .015); }
     };
 
+    /* ---------- Música procedural (WebAudio, sin archivos) ----------
+       Motor generativo: un dron grave sostenido, notas sueltas de una
+       escala menor con eco y reverberación ligera, y un pulso rítmico
+       lento y suave. Todo se sintetiza al momento con osciladores;
+       no hay ningún archivo de audio. La SEMILLA de la partida fija la
+       tonalidad, la escala menor y el patrón de notas (cada mazmorra
+       suena distinta), y cada piso regenera su patrón con más tensión:
+       registro más grave e intervalos más cerrados. Si hay enemigos a
+       la vista o muy cerca, la intensidad sube y vuelve a calmarse al
+       pasar el peligro. El motor comparte el botón de sonido con los
+       efectos (al apagarlo se detiene y no consume recursos), arranca
+       solo tras la primera interacción del jugador y se duerme cuando
+       la pestaña no está visible. El programador mira ~0,35 s por
+       delante con notas cortas y pocos nodos: coste mínimo en el cel. */
+    var Music = (function(){
+      var built = false;       // grafo de nodos creado
+      var playing = false;     // motor encendido (aunque esté dormido)
+      var ctx = null;
+      var master = null, verb = null, verbBuf = null, delaySend = null;
+      var droneOsc = [], droneLfo = null;
+      var timer = null;
+      var rootMidi = 45;                    // tonalidad, sale de la semilla
+      var scale = [0, 2, 3, 5, 7, 8, 10];   // escala menor, sale de la semilla
+      var pattern = [];                     // patrón del piso: grados de la escala o -1 (silencio)
+      var seed = 1, floor = 1;
+      var stepIdx = 0, nextStep = 0;
+      var intensity = 0;                    // tensión actual, suavizada (0..1)
+
+      function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
+      function floorTension(){ return Math.min(0.6, Math.max(0, (floor - 1) * 0.075)); }
+
+      function ensureCtx(){
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        ctx = audioCtx;
+        if (ctx.state === 'suspended') ctx.resume();
+      }
+      // Impulso de reverberación generado: ruido que decae ~1,8 s.
+      function makeVerbBuf(){
+        var len = Math.floor(ctx.sampleRate * 1.8);
+        var buf = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (var ch = 0; ch < 2; ch++){
+          var d = buf.getChannelData(ch);
+          for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+        }
+        return buf;
+      }
+      function build(){
+        ensureCtx();
+        master = ctx.createGain(); master.gain.value = 0;
+        master.connect(ctx.destination);
+        // Reverb por convolución
+        if (!verbBuf) verbBuf = makeVerbBuf();
+        verb = ctx.createConvolver(); verb.buffer = verbBuf;
+        var verbOut = ctx.createGain(); verbOut.gain.value = 0.9;
+        verb.connect(verbOut); verbOut.connect(master);
+        // Eco: retardo con realimentación suave que desemboca en la reverb
+        var delay = ctx.createDelay(1); delay.delayTime.value = 0.42;
+        var fb = ctx.createGain(); fb.gain.value = 0.34;
+        var wet = ctx.createGain(); wet.gain.value = 0.5;
+        delay.connect(fb); fb.connect(delay);
+        delay.connect(wet); wet.connect(verb);
+        delaySend = delay;
+        // Dron: fundamental, suboctava y quinta por un paso bajo que
+        // «respira» con una LFO muy lenta
+        var droneFilter = ctx.createBiquadFilter();
+        droneFilter.type = 'lowpass'; droneFilter.frequency.value = 320; droneFilter.Q.value = 0.6;
+        var droneGain = ctx.createGain(); droneGain.gain.value = 0.055;
+        droneFilter.connect(droneGain); droneGain.connect(master);
+        var droneSend = ctx.createGain(); droneSend.gain.value = 0.35;
+        droneGain.connect(droneSend); droneSend.connect(verb);
+        var defs = [ { m:0, type:'sine', g:1 }, { m:-12, type:'sine', g:0.7 }, { m:7, type:'triangle', g:0.28 } ];
+        droneOsc = defs.map(function(df){
+          var o = ctx.createOscillator(); o.type = df.type;
+          o.frequency.value = mtof(rootMidi + df.m);
+          var og = ctx.createGain(); og.gain.value = df.g;
+          o.connect(og); og.connect(droneFilter); o.start();
+          return { osc:o, off:df.m };
+        });
+        droneLfo = ctx.createOscillator(); droneLfo.frequency.value = 0.06;
+        var lfoG = ctx.createGain(); lfoG.gain.value = 90;
+        droneLfo.connect(lfoG); lfoG.connect(droneFilter.frequency);
+        droneLfo.start();
+        built = true;
+      }
+      // Al cambiar la tonalidad (nueva partida) el dron se desliza a la
+      // nota nueva en vez de cortarse.
+      function glideDrone(){
+        if (!built || !ctx) return;
+        var t = ctx.currentTime;
+        droneOsc.forEach(function(d){
+          d.osc.frequency.cancelScheduledValues(t);
+          d.osc.frequency.setTargetAtTime(mtof(rootMidi + d.off), t, 1.2);
+        });
+      }
+      function setSeed(s){
+        seed = s >>> 0;
+        var r = RNG((seed ^ 0x9E3779B9) >>> 0);
+        var roots = [38, 40, 41, 43, 45]; // Re, Mi, Fa, Sol, La (graves)
+        rootMidi = roots[Math.floor(r() * roots.length)];
+        var scales = [
+          [0, 2, 3, 5, 7, 8, 10],  // menor natural
+          [0, 2, 3, 5, 7, 8, 11],  // menor armónica
+          [0, 2, 3, 5, 7, 9, 10],  // dórica
+          [0, 1, 3, 5, 7, 8, 10]   // frigia
+        ];
+        scale = scales[Math.floor(r() * scales.length)];
+        genPattern();
+        glideDrone();
+      }
+      function setFloor(f){
+        floor = f;
+        genPattern();
+      }
+      // Patrón de 16 pasos propio de (semilla, piso): paseo aleatorio
+      // por la escala con silencios; al bajar, los saltos se cierran.
+      function genPattern(){
+        var r = RNG((seed ^ Math.imul(floor, 7919)) >>> 0);
+        var maxStep = floorTension() > 0.35 ? 1 : 2;
+        var deg = 2 + Math.floor(r() * 3);
+        pattern = [];
+        for (var i = 0; i < 16; i++){
+          if (r() < 0.42){ pattern.push(-1); continue; }
+          deg += Math.floor(r() * (2 * maxStep + 1)) - maxStep;
+          if (deg < 0) deg = 0;
+          if (deg > scale.length - 1) deg = scale.length - 1;
+          pattern.push(deg);
+        }
+      }
+      // Tensión objetivo: la del piso más un empujón si hay peligro cerca
+      function targetIntensity(){
+        var t = floorTension();
+        if (S && S.started && !S.over){
+          for (var i = 0; i < S.enemies.length; i++){
+            var e = S.enemies[i];
+            var d = Math.abs(e.x - S.player.x) + Math.abs(e.y - S.player.y);
+            var seen = S.vis && S.vis[e.y] && S.vis[e.y][e.x];
+            if (seen || d <= 3){ t = Math.min(1, t + 0.5); break; }
+          }
+        }
+        return t;
+      }
+      function pluck(freq, t, vel){
+        var o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = freq;
+        var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = freq; o2.detune.value = 5;
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vel, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.7);
+        o.connect(g); o2.connect(g);
+        g.connect(master);
+        var send = ctx.createGain(); send.gain.value = 0.55;
+        g.connect(send); send.connect(delaySend);
+        var vsend = ctx.createGain(); vsend.gain.value = 0.5;
+        g.connect(vsend); vsend.connect(verb);
+        o.start(t); o2.start(t);
+        o.stop(t + 1.8); o2.stop(t + 1.8);
+      }
+      function pulse(t, vol){
+        var o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(98, t);
+        o.frequency.exponentialRampToValueAtTime(43, t + 0.16);
+        var g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+        o.connect(g); g.connect(master);
+        o.start(t); o.stop(t + 0.32);
+      }
+      function scheduleStep(idx, t){
+        var s = idx % 16;
+        // Pulso lento: marca cada 4 pasos; con tensión alta se refuerza
+        // con un segundo golpe suave entre marcas.
+        if (s % 4 === 0) pulse(t, 0.05 + intensity * 0.085);
+        else if (s % 4 === 2 && intensity > 0.5) pulse(t, 0.03 + intensity * 0.05);
+        // Nota del patrón, con variación leve de octava e intensidad;
+        // el registro baja unos semitonos con la profundidad del piso.
+        var deg = pattern.length ? pattern[s] : -1;
+        if (deg >= 0){
+          var oct = (deg <= 1 && Math.random() < 0.35) ? 0 : 1;
+          var m = rootMidi + 12 + scale[deg] + 12 * oct - Math.round(floorTension() * 4);
+          pluck(mtof(m), t, 0.045 + intensity * 0.05 + Math.random() * 0.02);
+        }
+      }
+      function tick(){
+        if (!playing || !ctx) return;
+        intensity += (targetIntensity() - intensity) * 0.08;
+        var stepDur = 30 / (50 + intensity * 16); // medio tiempo de un pulso de 50–66 ppm
+        while (nextStep < ctx.currentTime + 0.35){
+          scheduleStep(stepIdx, nextStep);
+          nextStep += stepDur;
+          stepIdx++;
+        }
+      }
+      function start(){
+        if (!soundOn || playing) return;
+        try{
+          ensureCtx();
+          if (!built) build();
+          master.gain.cancelScheduledValues(ctx.currentTime);
+          master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.4);
+          playing = true;
+          stepIdx = 0;
+          nextStep = ctx.currentTime + 0.1;
+          if (timer) clearInterval(timer);
+          timer = setInterval(tick, 180);
+          tick();
+        }catch(e){ /* sin audio, sin problema */ }
+      }
+      function stop(){
+        playing = false;
+        if (timer){ clearInterval(timer); timer = null; }
+        if (built && ctx){
+          var m = master, oscs = droneOsc, lfo = droneLfo;
+          m.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+          setTimeout(function(){
+            oscs.forEach(function(d){ try{ d.osc.stop(); }catch(e){} });
+            if (lfo){ try{ lfo.stop(); }catch(e){} }
+            try{ m.disconnect(); }catch(e){}
+          }, 600);
+          droneOsc = []; droneLfo = null;
+          built = false;
+        }
+      }
+      // Pestaña oculta: se apaga el programador y el volumen cae a cero
+      // (sin gastar CPU ni batería); al volver, se reanuda si procede.
+      function setHidden(h){
+        if (!built || !ctx) return;
+        if (h){
+          if (timer){ clearInterval(timer); timer = null; }
+          master.gain.setTargetAtTime(0, ctx.currentTime, 0.1);
+        } else if (playing && soundOn){
+          if (ctx.state === 'suspended') ctx.resume();
+          master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.3);
+          nextStep = ctx.currentTime + 0.1;
+          if (!timer) timer = setInterval(tick, 180);
+          tick();
+        }
+      }
+      return { start:start, stop:stop, setSeed:setSeed, setFloor:setFloor, setHidden:setHidden };
+    })();
+
     /* ---------- Estado ---------- */
     var S = null; // estado de la partida
     var floats = []; // números flotantes de daño
@@ -650,6 +891,7 @@
     function newGame(){
       var seed = Math.floor(Math.random() * 900000) + 100000;
       rng = RNG(seed);
+      Music.setSeed(seed); // la semilla también fija la música de esta mazmorra
       S = {
         seed: seed,
         started: true,
@@ -787,6 +1029,7 @@
       pruneEnemies();
       computeVis();
       spotElites();
+      Music.setFloor(S.floor); // cada piso regenera su patrón, más tenso
     }
 
     /* ---------- Visión (línea de vista por rayos) ---------- */
@@ -1690,7 +1933,19 @@
     document.getElementById('btn-sound').addEventListener('click', function(){
       soundOn = !soundOn;
       document.getElementById('sound-hint').textContent = soundOn ? 'activado' : 'silenciado';
-      if (soundOn) sfx.gold();
+      // El mismo botón manda sobre efectos y música: al apagar, el
+      // motor se detiene por completo; al encender, vuelve a sonar.
+      if (soundOn){ Music.start(); sfx.gold(); }
+      else Music.stop();
+    });
+    /* La música solo arranca tras la primera interacción del jugador
+       (política de autoplay): cualquier toque o tecla la despierta si
+       el sonido está activado; start() es idempotente. */
+    window.addEventListener('pointerdown', function(){ Music.start(); });
+    window.addEventListener('keydown', function(){ Music.start(); });
+    /* Con la pestaña oculta la música se duerme; al volver, se reanuda. */
+    document.addEventListener('visibilitychange', function(){
+      Music.setHidden(document.hidden);
     });
     /* Pantalla completa: pide fullscreen y, si el navegador lo permite,
        bloquea la orientación en horizontal. Cualquier rechazo se traga en
