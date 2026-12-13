@@ -591,7 +591,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.11';
+    var GAME_VERSION = 'v2.13';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -629,7 +629,17 @@
     function chance(p){ return rng() < p; }
 
     /* ---------- Audio (WebAudio, sonidos generados) ---------- */
+    /* El estado de sonido persiste (v2.12): si el jugador lo apaga,
+       sigue apagado al recargar o reabrir el juego. Se guarda en
+       localStorage bajo su propia clave, aparte del guardado de la
+       partida, y se restaura al abrir. Todo acceso va en try/catch:
+       sin almacenamiento disponible, el sonido arranca activado. */
+    var SOUND_KEY = 'mazmorra-procedural-sound';
     var audioCtx = null, soundOn = true;
+    try{ if (localStorage.getItem(SOUND_KEY) === '0') soundOn = false; }catch(e){ /* sin almacenamiento: sonido activado */ }
+    function saveSoundPref(){
+      try{ localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0'); }catch(e){ /* sin almacenamiento: la preferencia no persiste, sin más */ }
+    }
     function beep(freq, dur, type, vol, slide){
       if (!soundOn) return;
       try{
@@ -928,8 +938,14 @@
     var SAVE_KEY = 'mazmorra-procedural-save';
     var SAVE_VERSION = 1; // versión del FORMATO de guardado, no del juego
 
+    // saveGame DEVUELVE si el guardado tuvo éxito (v2.12): true si la
+    // partida quedó escrita (o si no hay nada que guardar) y false si
+    // el almacenamiento falló (bloqueado, lleno…). El botón «🔄
+    // Actualizar» lo consulta antes de recargar: con partida en curso
+    // y guardado fallido, pide confirmación en vez de recargar a
+    // ciegas y perder la partida.
     function saveGame(){
-      if (!S || !S.started || S.over) return;
+      if (!S || !S.started || S.over) return true;
       try{
         var logEntries = [];
         if (typeof logEl !== 'undefined' && logEl){
@@ -956,7 +972,8 @@
           log: logEntries
         };
         localStorage.setItem(SAVE_KEY, JSON.stringify(data));
-      }catch(e){ /* almacenamiento no disponible o lleno: el juego sigue sin guardar */ }
+        return true;
+      }catch(e){ return false; /* almacenamiento no disponible o lleno: el juego sigue sin guardar */ }
     }
     function clearSave(){
       try{ localStorage.removeItem(SAVE_KEY); }catch(e){ /* sin almacenamiento: nada que borrar */ }
@@ -970,21 +987,26 @@
     // del tablero y sus campos numéricos esenciales; y las escaleras
     // dentro del tablero. Cualquier pieza que falte o venga torcida
     // marca el guardado como corrupto y se descarta entero.
+    // Desde la v2.12, TODOS los campos numéricos deben ser ENTEROS
+    // (isInt): un guardado manipulado con decimales, NaN o infinitos
+    // en cualquier contador, coordenada o estadística se descarta
+    // siempre, sin excepciones.
+    function isInt(n){ return typeof n === 'number' && isFinite(n) && Math.floor(n) === n; }
     function validSave(d){
       if (!d || typeof d !== 'object') return false;
       if (d.v !== SAVE_VERSION) return false;
-      if (typeof d.seed !== 'number' || !isFinite(d.seed)) return false;
-      if (typeof d.floor !== 'number' || d.floor < 1) return false;
-      if (typeof d.turn !== 'number' || d.turn < 0) return false;
-      if (typeof d.kills !== 'number' || d.kills < 0) return false;
+      if (!isInt(d.seed)) return false;
+      if (!isInt(d.floor) || d.floor < 1) return false;
+      if (!isInt(d.turn) || d.turn < 0) return false;
+      if (!isInt(d.kills) || d.kills < 0) return false;
       var p = d.player;
       if (!p || typeof p !== 'object') return false;
-      if (typeof p.x !== 'number' || typeof p.y !== 'number') return false;
-      if (typeof p.hp !== 'number' || p.hp <= 0) return false;
-      if (typeof p.maxhp !== 'number' || p.maxhp < 1) return false;
-      if (typeof p.atk !== 'number' || typeof p.def !== 'number') return false;
-      if (typeof p.lv !== 'number' || typeof p.xp !== 'number' || typeof p.xpNext !== 'number') return false;
-      if (typeof p.gold !== 'number' || typeof p.potions !== 'number') return false;
+      if (!isInt(p.x) || !isInt(p.y)) return false;
+      if (!isInt(p.hp) || p.hp <= 0) return false;
+      if (!isInt(p.maxhp) || p.maxhp < 1) return false;
+      if (!isInt(p.atk) || !isInt(p.def)) return false;
+      if (!isInt(p.lv) || !isInt(p.xp) || !isInt(p.xpNext)) return false;
+      if (!isInt(p.gold) || !isInt(p.potions)) return false;
       if (!Array.isArray(d.map) || d.map.length !== H) return false;
       if (!Array.isArray(d.seen) || d.seen.length !== H) return false;
       if (!Array.isArray(d.vis) || d.vis.length !== H) return false;
@@ -992,16 +1014,24 @@
         if (!Array.isArray(d.map[y]) || d.map[y].length !== W) return false;
         if (!Array.isArray(d.seen[y]) || d.seen[y].length !== W) return false;
         if (!Array.isArray(d.vis[y]) || d.vis[y].length !== W) return false;
+        // Validación en profundidad (v2.12): cada celda del mapa es
+        // 0 (suelo) o 1 (pared) y cada celda de visión/exploración,
+        // un booleano estricto; cualquier otro valor, guardado falso.
+        for (var x = 0; x < W; x++){
+          if (d.map[y][x] !== 0 && d.map[y][x] !== 1) return false;
+          if (typeof d.seen[y][x] !== 'boolean') return false;
+          if (typeof d.vis[y][x] !== 'boolean') return false;
+        }
       }
       if (!inBounds(p.x, p.y) || d.map[p.y][p.x] !== 0) return false;
       if (!Array.isArray(d.enemies)) return false;
       for (var i = 0; i < d.enemies.length; i++){
         var e = d.enemies[i];
         if (!e || typeof e !== 'object') return false;
-        if (typeof e.x !== 'number' || typeof e.y !== 'number' || !inBounds(e.x, e.y)) return false;
-        if (typeof e.hp !== 'number' || e.hp <= 0) return false;
-        if (typeof e.maxhp !== 'number' || typeof e.atk !== 'number' || typeof e.def !== 'number') return false;
-        if (typeof e.xp !== 'number' || typeof e.goldMin !== 'number' || typeof e.goldMax !== 'number') return false;
+        if (!isInt(e.x) || !isInt(e.y) || !inBounds(e.x, e.y)) return false;
+        if (!isInt(e.hp) || e.hp <= 0) return false;
+        if (!isInt(e.maxhp) || !isInt(e.atk) || !isInt(e.def)) return false;
+        if (!isInt(e.xp) || !isInt(e.goldMin) || !isInt(e.goldMax)) return false;
         if (typeof e.kind !== 'string' || typeof e.name !== 'string') return false;
       }
       if (!Array.isArray(d.items)) return false;
@@ -1009,11 +1039,11 @@
       for (i = 0; i < d.items.length; i++){
         var it = d.items[i];
         if (!it || typeof it !== 'object') return false;
-        if (typeof it.x !== 'number' || typeof it.y !== 'number' || !inBounds(it.x, it.y)) return false;
+        if (!isInt(it.x) || !isInt(it.y) || !inBounds(it.x, it.y)) return false;
         if (!itemTypes[it.type]) return false;
-        if (it.type === 'gold' && typeof it.amount !== 'number') return false;
+        if (it.type === 'gold' && !isInt(it.amount)) return false;
       }
-      if (!d.stairs || typeof d.stairs.x !== 'number' || typeof d.stairs.y !== 'number') return false;
+      if (!d.stairs || !isInt(d.stairs.x) || !isInt(d.stairs.y)) return false;
       if (!inBounds(d.stairs.x, d.stairs.y)) return false;
       if (d.corridors != null && (typeof d.corridors !== 'object' || Array.isArray(d.corridors))) return false;
       return true;
@@ -1933,7 +1963,24 @@
 
     function drawEnemy(e){
       var px = e.x * tile, py = e.y * tile, c = tile / 2;
-      var s = e.boss ? 1.25 : 1;
+      /* v2.13: cada enemigo se dibuja RECORTADO a su propia casilla.
+         Antes el jefe se escalaba ×1.25, su barra de vida medía 1.1
+         casillas y la corona del élite flotaba sobre la casilla de
+         arriba: el sprite se desbordaba sobre las casillas vecinas
+         y parecía ocupar dos, sobre todo al moverse en horizontal.
+         Ahora todo el dibujo (cuerpo, corona y barra) va dentro de
+         un clip exacto de la celda, sin escalas mayores que 1 ni
+         desplazamientos fuera de ella: la casilla que se ve es
+         siempre la casilla real del enemigo, la que hay que golpear.
+         El jefe se distingue por llenar su casilla y por el marco
+         de sangre de su celda. No hay animación de deslizamiento:
+         el enemigo se dibuja siempre entero en su casilla actual. */
+      ctx.save();
+      ctx.beginPath(); ctx.rect(px, py, tile, tile); ctx.clip();
+      if (e.boss){
+        ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1.5, py + 1.5, tile - 3, tile - 3);
+      }
       if (e.elite){
         // Marcador de élite: borde dorado sobre la casilla
         ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2;
@@ -1942,7 +1989,7 @@
         ctx.strokeRect(px + 4.5, py + 4.5, tile - 9, tile - 9);
       }
       ctx.save();
-      ctx.translate(px + c, py + c); ctx.scale(s, s); ctx.translate(-c, -tile * 0.02);
+      ctx.translate(px, py);
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.beginPath(); ctx.ellipse(c, tile * .88, tile * .3, tile * .09, 0, 0, 7); ctx.fill();
       if (e.kind === 'slime'){
@@ -2051,8 +2098,8 @@
       }
       ctx.restore();
       if (e.elite){
-        // Corona dorada flotando sobre la cabeza del élite
-        var kx = px + c, ky = py - tile * .04;
+        // Corona dorada del élite, dentro de su propia casilla
+        var kx = px + c, ky = py + tile * .17;
         ctx.fillStyle = '#ffd94d'; ctx.strokeStyle = '#b97f10'; ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(kx - tile*.17, ky);
@@ -2067,12 +2114,13 @@
       // barra de vida del enemigo: siempre en los élite, y en el
       // resto solo cuando está dañado
       if (e.hp < e.maxhp || e.elite){
-        var wpx = tile * (e.boss ? 1.1 : 0.8);
+        var wpx = tile * 0.8;
         var bx = px + (tile - wpx) / 2, by = py + 1;
         ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx, by, wpx, 4);
         ctx.fillStyle = e.boss ? '#e5484d' : '#f0b429';
         ctx.fillRect(bx, by, wpx * Math.max(0, e.hp / e.maxhp), 4);
       }
+      ctx.restore();
     }
 
     /* ---------- Animación de la antorcha / flotantes ---------- */
@@ -2193,17 +2241,38 @@
        parámetro de versión nuevo (la marca de tiempo) y con
        location.replace, así la copia vieja no queda en el historial.
        Desde el guardado automático (v2.11) actualizar ya NO pierde
-       la partida: antes de recargar se guarda el estado tal cual y
-       al volver el menú principal ofrece «Continuar», así que el
-       botón actualiza directo, sin la confirmación en dos toques
-       («¿Seguro? Se pierde la partida») que pedía hasta la v2.10. */
-    function refreshGame(){
-      saveGame(); // por si el último cambio aún no se había guardado
+       la partida cuando el guardado está sano: antes de recargar se
+       guarda el estado tal cual y al volver el menú principal ofrece
+       «Continuar», así que el botón actualiza directo. PERO si el
+       guardado FALLA (v2.12: localStorage bloqueado o lleno,
+       saveGame() devuelve false), recargar sí perdería la partida en
+       curso, y entonces el botón vuelve a pedir la confirmación en
+       dos toques («¿Seguro? Se pierde la partida») en vez de
+       recargar a ciegas: primer toque lo arma en rojo, segundo toque
+       dentro de 3 s actualiza asumiendo la pérdida. */
+    function doRefresh(){
       var url = window.location.pathname + '?v=' + Date.now();
       window.location.replace(url);
     }
+    function refreshGame(btn){
+      if (gameInProgress() && !saveGame()){
+        // Guardado fallido con partida en curso: confirmación en dos toques
+        if (btn.dataset.armed){
+          disarmConfirm(btn);
+          doRefresh();
+        } else {
+          btn.dataset.armed = '1';
+          btn.classList.add('armed');
+          btn.textContent = '¿Seguro? Se pierde la partida';
+          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
+        }
+        return;
+      }
+      doRefresh(); // guardado sano (o sin partida): actualiza directo
+    }
     Array.prototype.forEach.call(document.querySelectorAll('.btn-refresh'), function(btn){
-      btn.addEventListener('click', refreshGame);
+      btn.dataset.label = btn.textContent;
+      btn.addEventListener('click', function(){ refreshGame(btn); });
     });
     /* Botón «Nueva partida» de la barra de acciones (visible durante
        la partida): es otro camino que descarta la partida en curso,
@@ -2230,6 +2299,7 @@
     document.getElementById('btn-wait').addEventListener('click', waitTurn);
     document.getElementById('btn-sound').addEventListener('click', function(){
       soundOn = !soundOn;
+      saveSoundPref(); // la preferencia persiste entre sesiones (v2.12)
       document.getElementById('sound-hint').textContent = soundOn ? 'activado' : 'silenciado';
       // El mismo botón manda sobre efectos y música: al apagar, el
       // motor se detiene por completo; al encender, vuelve a sonar.
@@ -2340,6 +2410,8 @@
 
     /* ---------- Arranque ---------- */
     fitCanvas();
+    // La pista del botón de sonido refleja el estado restaurado (v2.12)
+    document.getElementById('sound-hint').textContent = soundOn ? 'activado' : 'silenciado';
     // Si hay una partida guardada válida (v2.11), se restaura tal cual
     // detrás del menú principal, que ofrecerá «Continuar»; si el
     // guardado es de otra versión de formato o está corrupto,
