@@ -223,12 +223,25 @@
       .shop-item:disabled .si-price{ color:var(--ink-dim); }
       .shop .big-btn{ margin-top:4px; }
 
-      @media (max-width:560px){
-        .stat{ min-width:70px; padding:6px 9px 7px; }
+      @media (max-width:700px){
+        /* Vista de celular: el tablero usa casi todo el ancho y la cámara
+           (en el JS) muestra una ventana centrada en el jugador */
+        body{ padding:8px 8px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+        .board-frame{ padding:6px; }
+        /* HUD compacto: dos filas de tres datos, letra legible */
+        .hud{ gap:6px; margin-bottom:8px; }
+        .stat{ min-width:0; flex:1 1 30%; padding:5px 9px 6px; }
+        .stat .k{ font-size:.56rem; letter-spacing:.1em; }
         .stat .v{ font-size:1.02rem; }
-        .dpad{ grid-template-columns:repeat(3, 60px); grid-template-rows:repeat(3, 60px); }
-        .controls{ justify-content:center; }
+        /* Registro legible pero acotado: no se come media pantalla */
+        .log{ margin-top:10px; padding:8px 12px; min-height:0; max-height:122px; overflow:hidden; }
+        .log li{ font-size:.95rem; padding:1px 0; }
+        /* Mando grande y cómodo bajo el tablero */
+        .dpad{ grid-template-columns:repeat(3, 64px); grid-template-rows:repeat(3, 64px); }
+        .dpad button{ font-size:1.4rem; }
+        .controls{ justify-content:center; margin-top:12px; }
         .actions{ max-width:none; width:100%; }
+        .seedline{ font-size:.8rem; padding-top:6px; }
         /* Overlay compacto: título, texto y botón caben dentro del tablero
            sin cortarse ni necesitar scroll interno en pantallas de celular */
         .overlay{ padding:10px; }
@@ -366,7 +379,8 @@
         curación y mejoras permanentes (los precios suben con la profundidad).
         Cada 5 pisos te espera un <b>jefe</b>. Las pociones curan el 40% de tu vida máxima.
         En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
-        <kbd>Espacio</kbd> esperar. En el cel también puedes tocar una casilla vecina para ir hacia ella.
+        <kbd>Espacio</kbd> esperar. En el cel también puedes tocar una casilla vecina para ir hacia ella;
+        en pantallas chicas la vista se centra en tu personaje con casillas grandes y lo sigue al moverse.
       </p>
     </div>
 
@@ -861,14 +875,29 @@
 
     /* ---------- Dibujo ---------- */
     var tile = 24;
+    /* Ventana/cámara: en pantallas grandes se ve el mapa completo (40×28).
+       En el celular (≤700px) se muestra una ventana de 11×11 casillas
+       centrada en el jugador, con casillas grandes que llenan el ancho. */
+    var VIEW = 11;
+    var viewW = W, viewH = H, camX = 0, camY = 0;
+    function mobileView(){ return window.innerWidth <= 700; }
+    function updateCam(){
+      if (!S || !S.player){ camX = 0; camY = 0; return; }
+      camX = Math.max(0, Math.min(W - viewW, S.player.x - (viewW >> 1)));
+      camY = Math.max(0, Math.min(H - viewH, S.player.y - (viewH >> 1)));
+    }
     function fitCanvas(){
-      var w = canvas.parentElement.clientWidth - 16;
-      tile = Math.max(14, Math.floor(w / W));
+      var pad = mobileView() ? 12 : 16; // padding horizontal del marco
+      var w = canvas.parentElement.clientWidth - pad;
+      if (mobileView()){ viewW = Math.min(W, VIEW); viewH = Math.min(H, VIEW); }
+      else { viewW = W; viewH = H; }
+      tile = Math.max(14, Math.floor(w / viewW));
       var dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = W * tile * dpr;
-      canvas.height = H * tile * dpr;
-      canvas.style.aspectRatio = W + ' / ' + H;
+      canvas.width = viewW * tile * dpr;
+      canvas.height = viewH * tile * dpr;
+      canvas.style.aspectRatio = viewW + ' / ' + viewH;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      updateCam();
       if (S) draw();
     }
     window.addEventListener('resize', fitCanvas);
@@ -886,10 +915,14 @@
     function draw(){
       if (!S) return;
       var p = S.player;
-      ctx.clearRect(0, 0, W * tile, H * tile);
+      updateCam();
+      ctx.clearRect(0, 0, viewW * tile, viewH * tile);
       var flicker = 0.92 + Math.random() * 0.08;
+      // Todo se dibuja en coordenadas del mapa; la cámara desplaza la vista
+      ctx.save();
+      ctx.translate(-camX * tile, -camY * tile);
 
-      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++){
+      for (var y = camY; y < camY + viewH; y++) for (var x = camX; x < camX + viewW; x++){
         if (!S.seen[y][x]) continue;
         var px = x * tile, py = y * tile;
         var visNow = S.vis[y][x];
@@ -941,7 +974,7 @@
       grad.addColorStop(0.75, 'rgba(0,0,0,0)');
       grad.addColorStop(1, 'rgba(2,0,8,0.42)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, W * tile, H * tile);
+      ctx.fillRect(camX * tile, camY * tile, viewW * tile, viewH * tile);
 
       // Números flotantes
       var now = Date.now();
@@ -957,6 +990,7 @@
         ctx.fillText(f.text, (f.x + .5) * tile, (f.y + .3) * tile - k * tile * 0.9);
         ctx.globalAlpha = 1;
       }
+      ctx.restore();
     }
 
     function drawStairs(px, py, lit){
@@ -1232,8 +1266,8 @@
     canvas.addEventListener('pointerdown', function(ev){
       if (!playing()) return;
       var rect = canvas.getBoundingClientRect();
-      var tx = Math.floor((ev.clientX - rect.left) / rect.width * W);
-      var ty = Math.floor((ev.clientY - rect.top) / rect.height * H);
+      var tx = camX + Math.floor((ev.clientX - rect.left) / rect.width * viewW);
+      var ty = camY + Math.floor((ev.clientY - rect.top) / rect.height * viewH);
       var dx = tx - S.player.x, dy = ty - S.player.y;
       if (Math.abs(dx) + Math.abs(dy) === 1) tryMove(dx, dy);
       else if (dx === 0 && dy === 0) waitTurn();
