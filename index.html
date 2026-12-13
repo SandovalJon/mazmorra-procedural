@@ -548,7 +548,7 @@
           <button class="menu-btn" id="menu-new" type="button" hidden>Nueva partida</button>
           <button class="menu-btn" id="menu-how-btn" type="button">Cómo se juega</button>
           <button class="menu-btn" id="menu-fs" type="button">Pantalla completa</button>
-          <button class="menu-btn btn-refresh" type="button">🔄 Actualizar</button>
+          <button class="menu-btn btn-refresh" id="menu-refresh" type="button">🔄 Actualizar</button>
           <div class="menu-howto" id="menu-howto" hidden>
             <p><b>Cómo se juega.</b> Cada piso se genera al azar: explora con la luz de tu antorcha,
             abre cofres, recoge espadas y escudos, y busca las <b>escaleras</b> para bajar.
@@ -573,7 +573,7 @@
           <button class="big-btn" id="pause-resume" type="button">Continuar</button>
           <button class="menu-btn" id="pause-restart" type="button">Reiniciar partida</button>
           <button class="menu-btn" id="pause-menu" type="button">Menú principal</button>
-          <button class="menu-btn btn-refresh" type="button">🔄 Actualizar</button>
+          <button class="menu-btn btn-refresh" id="pause-refresh" type="button">🔄 Actualizar</button>
           <p class="game-version" aria-label="Versión del juego"></p>
         </div>
       </div>
@@ -582,7 +582,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.8';
+    var GAME_VERSION = 'v2.9';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -1955,6 +1955,8 @@
     function disarmAllConfirms(){
       disarmConfirm(document.getElementById('menu-new'));
       disarmConfirm(document.getElementById('pause-restart'));
+      disarmConfirm(document.getElementById('menu-refresh'));
+      disarmConfirm(document.getElementById('pause-refresh'));
     }
     function armable(btn, action){
       btn.dataset.label = btn.textContent;
@@ -1998,13 +2000,30 @@
        cargar siempre la última versión publicada sin borrar caché ni
        cerrar y reabrir a mano. Navega a la misma dirección con un
        parámetro de versión nuevo (la marca de tiempo) y con
-       location.replace, así la copia vieja no queda en el historial. */
+       location.replace, así la copia vieja no queda en el historial.
+       Como recargar descarta la partida en curso, con una partida
+       viva el botón pide confirmación con el mismo patrón de dos
+       toques que «Nueva partida»/«Reiniciar»: el primer toque lo
+       arma («¿Seguro? Se pierde la partida») y solo el segundo
+       actualiza; sin partida en curso, actualiza directo. */
     function refreshGame(){
       var url = window.location.pathname + '?v=' + Date.now();
       window.location.replace(url);
     }
     Array.prototype.forEach.call(document.querySelectorAll('.btn-refresh'), function(btn){
-      btn.addEventListener('click', refreshGame);
+      btn.dataset.label = btn.textContent;
+      btn.addEventListener('click', function(){
+        if (!gameInProgress()){ refreshGame(); return; }
+        if (btn.dataset.armed){
+          disarmConfirm(btn);
+          refreshGame();
+        } else {
+          btn.dataset.armed = '1';
+          btn.classList.add('armed');
+          btn.textContent = '¿Seguro? Se pierde la partida';
+          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
+        }
+      });
     });
     document.getElementById('btn-new').addEventListener('click', function(){ newGame(); });
     document.getElementById('btn-potion').addEventListener('click', drinkPotion);
