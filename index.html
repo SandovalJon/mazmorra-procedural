@@ -52,7 +52,11 @@
       .hud{
         position:fixed; z-index:20;
         top:calc(env(safe-area-inset-top, 0px) + 8px);
-        left:8px; right:8px;
+        left:8px; right:auto;
+        /* La franja abraza su contenido: solo ocupa el ancho que suman
+           las estadísticas y el botón de pausa, sin caja vacía que tape
+           el tablero; como mucho, el ancho de la pantalla. */
+        width:fit-content; max-width:calc(100vw - 16px);
         display:flex; flex-wrap:nowrap; gap:6px; align-items:stretch;
         /* La franja deja pasar los toques al tablero; solo los controles
            reales (el botón de pausa) los reciben. */
@@ -65,7 +69,7 @@
         border-radius:12px;
         padding:5px 9px 6px;
         min-width:0;
-        flex:1 1 0;
+        flex:0 1 auto;
       }
       .stat .k{
         font-family:"Cinzel", serif; font-size:.56rem; letter-spacing:.1em;
@@ -85,6 +89,28 @@
         pointer-events:auto;
       }
       #btn-pause:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.6); }
+      /* ---------- Botón ojo: oculta y muestra la interfaz ----------
+         Siempre visible, con el mismo fondo semitransparente (~50%)
+         que el resto de la interfaz. Al ocultar, HUD, registro, mando
+         y acciones desaparecen y solo queda este botón para volver a
+         mostrarlos; los paneles (menú, pausa, tienda) no se tocan. */
+      #btn-eye{
+        position:fixed; z-index:30;
+        top:calc(env(safe-area-inset-top, 0px) + 76px);
+        right:8px;
+        width:42px; height:42px; padding:0;
+        font-size:1.15rem; line-height:1;
+        background:rgba(38, 29, 63, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
+        border:1px solid rgba(84, 70, 122, 0.6);
+        border-radius:12px; cursor:pointer;
+        box-shadow:0 4px 0 rgba(10, 7, 20, 0.6);
+        user-select:none; -webkit-user-select:none; touch-action:manipulation;
+      }
+      #btn-eye:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.6); }
+      body.ui-hidden .hud,
+      body.ui-hidden .log,
+      body.ui-hidden .controls{ display:none; }
       .stat.hp .v{ color:#ff8f93; }
       .stat.gold .v{ color:var(--gold); }
       .stat.floor .v{ color:var(--arcane); }
@@ -109,17 +135,20 @@
 
       /* ---------- Registro (superpuesto en una esquina, semitransparente) ---------- */
       .log{
-        /* El registro muestra exactamente 3 líneas COMPLETAS: la altura
-           de la lista es 3 × la altura de línea exacta (--log-line) y
-           cada línea ocupa justo eso, así ninguna queda cortada a la
-           mitad en ningún tamaño ni orientación. Sin scroll: el
+        /* El registro muestra hasta 3 líneas COMPLETAS: cada línea
+           ocupa justo la altura de línea exacta (--log-line) y la
+           lista crece solo hasta 3 líneas, así ninguna queda cortada
+           a la mitad en ningún tamaño ni orientación. Sin scroll: el
            registro tiene pointer-events:none y no se puede desplazar. */
         --log-fs:.98rem;
         --log-line:1.323rem; /* .98rem × 1.35 */
         position:fixed; z-index:20;
         top:calc(env(safe-area-inset-top, 0px) + 76px);
         left:8px;
-        width:min(350px, 64vw);
+        /* La caja abraza su contenido: el ancho lo marca la línea más
+           larga (con tope) y el alto, el número de mensajes que haya;
+           sin área vacía que tape el tablero. */
+        width:fit-content; max-width:min(350px, 64vw);
         padding:8px 12px;
         background:rgba(20, 16, 30, 0.5);
         backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
@@ -134,7 +163,9 @@
       .log-meta code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
       .log ul{
         list-style:none; margin:0; padding:0;
-        height:calc(var(--log-line) * 3); overflow:hidden;
+        /* Alto según los mensajes presentes (1, 2 o 3 líneas), nunca
+           más de 3: la caja crece con el registro, no al revés. */
+        height:auto; max-height:calc(var(--log-line) * 3); overflow:hidden;
       }
       .log li{ padding:0; font-size:var(--log-fs); line-height:var(--log-line); color:var(--ink-dim); }
       .log li:first-child{ color:var(--ink); }
@@ -317,6 +348,7 @@
         .stat .k{ font-size:.62rem; letter-spacing:.14em; }
         .stat .v{ font-size:1.18rem; }
         .log{ top:calc(env(safe-area-inset-top, 0px) + 90px); }
+        #btn-eye{ top:calc(env(safe-area-inset-top, 0px) + 90px); }
         .dpad{ grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 58px); }
         .actions{ width:330px; }
         .actions button{ min-height:54px; font-size:.95rem; }
@@ -341,7 +373,7 @@
          relleno, letra menor, pausa más fina) para no salirse nunca
          de la pantalla; las estadísticas se reparten el ancho. */
       @media (max-width:420px){
-        .hud{ left:5px; right:5px; gap:4px; }
+        .hud{ left:5px; right:auto; max-width:calc(100vw - 10px); gap:4px; }
         .stat{ padding:3px 5px 4px; border-radius:10px; }
         .stat .k{ font-size:.47rem; letter-spacing:.03em; }
         .stat .v{ font-size:.78rem; }
@@ -349,6 +381,7 @@
         .xpbar{ height:4px; margin-top:3px; }
         #btn-pause{ width:32px; font-size:.8rem; border-radius:10px; }
         .log{ top:calc(env(safe-area-inset-top, 0px) + 64px); }
+        #btn-eye{ top:calc(env(safe-area-inset-top, 0px) + 64px); width:38px; height:38px; }
       }
 
       /* Celular en horizontal (poco alto): interfaz más baja y compacta */
@@ -359,9 +392,10 @@
         #btn-pause{ width:38px; }
         .log{
           top:calc(env(safe-area-inset-top, 0px) + 58px);
-          width:min(300px, 44vw);
+          max-width:min(300px, 44vw);
           --log-fs:.82rem; --log-line:1.066rem; /* .82rem × 1.3 */
         }
+        #btn-eye{ top:calc(env(safe-area-inset-top, 0px) + 58px); width:38px; height:38px; }
         .log-meta{ font-size:.7rem; }
         .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; }
         .dpad button{ font-size:1.15rem; }
@@ -492,6 +526,7 @@
           </button>
         </div>
       </div>
+      <button type="button" id="btn-eye" aria-label="Ocultar interfaz" aria-pressed="false" title="Ocultar / mostrar la interfaz">👁</button>
       <div class="overlay menu" id="menu">
         <div class="overlay-inner menu-inner">
           <h1>Mazmorra Procedural</h1>
@@ -532,7 +567,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.3';
+    var GAME_VERSION = 'v2.4';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -1637,6 +1672,15 @@
       h.hidden = !h.hidden;
     });
     document.getElementById('btn-pause').addEventListener('click', openPause);
+    /* Botón ojo: oculta/muestra HUD, registro, mando y acciones para
+       ver el tablero completo; el propio botón nunca se oculta y los
+       paneles (menú, pausa, tienda, muerte) quedan fuera del cambio. */
+    var btnEye = document.getElementById('btn-eye');
+    btnEye.addEventListener('click', function(){
+      var hidden = document.body.classList.toggle('ui-hidden');
+      btnEye.setAttribute('aria-pressed', hidden ? 'true' : 'false');
+      btnEye.setAttribute('aria-label', hidden ? 'Mostrar interfaz' : 'Ocultar interfaz');
+    });
     document.getElementById('pause-resume').addEventListener('click', closePause);
     armable(document.getElementById('pause-restart'), function(){ closePause(); newGame(); });
     document.getElementById('pause-menu').addEventListener('click', function(){ closePause(); showMenu(); });
