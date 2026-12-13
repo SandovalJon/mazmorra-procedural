@@ -38,6 +38,9 @@
         -webkit-tap-highlight-color: transparent;
       }
       .wrap{ max-width:880px; margin:0 auto; }
+      /* En PC el contenedor de juego es transparente (display:contents);
+         en celular se vuelve la columna de 100dvh que reparte el alto */
+      .game-col{ display:contents; }
 
       /* ---------- HUD ---------- */
       .hud{
@@ -224,24 +227,49 @@
       .shop .big-btn{ margin-top:4px; }
 
       @media (max-width:700px){
-        /* Vista de celular: el tablero usa casi todo el ancho y la cámara
-           (en el JS) muestra una ventana centrada en el jugador */
+        /* Vista de celular: la columna de juego (HUD + tablero + registro +
+           mando) ocupa exactamente el alto visible (100dvh) para que todo
+           se vea de una vez, sin subir ni bajar. La cámara (en el JS)
+           muestra una ventana de 11×11 centrada en el jugador y el canvas
+           se limita también por alto, no solo por ancho. */
         body{ padding:8px 8px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
-        .board-frame{ padding:6px; }
-        /* HUD compacto: dos filas de tres datos, letra legible */
-        .hud{ gap:6px; margin-bottom:8px; }
-        .stat{ min-width:0; flex:1 1 30%; padding:5px 9px 6px; }
-        .stat .k{ font-size:.56rem; letter-spacing:.1em; }
-        .stat .v{ font-size:1.02rem; }
-        /* Registro legible pero acotado: no se come media pantalla */
-        .log{ margin-top:10px; padding:8px 12px; min-height:0; max-height:122px; overflow:hidden; }
-        .log li{ font-size:.95rem; padding:1px 0; }
-        /* Mando grande y cómodo bajo el tablero */
-        .dpad{ grid-template-columns:repeat(3, 64px); grid-template-rows:repeat(3, 64px); }
-        .dpad button{ font-size:1.4rem; }
-        .controls{ justify-content:center; margin-top:12px; }
-        .actions{ max-width:none; width:100%; }
-        .seedline{ font-size:.8rem; padding-top:6px; }
+        .game-col{
+          display:flex; flex-direction:column;
+          height:calc(100vh - 8px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+          height:calc(100dvh - 8px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        }
+        /* HUD compacto: dos filas de tres datos */
+        .hud{ flex:0 0 auto; gap:6px; margin-bottom:6px; }
+        .stat{ min-width:0; flex:1 1 30%; padding:4px 8px 5px; border-radius:10px; }
+        .stat .k{ font-size:.54rem; letter-spacing:.09em; }
+        .stat .v{ font-size:.98rem; }
+        .hpbar{ height:5px; margin-top:3px; }
+        .xpbar{ height:4px; margin-top:3px; }
+        /* El tablero se queda con todo el alto que sobra en la columna;
+           el canvas se centra dentro del marco */
+        .board-frame{
+          flex:1 1 auto; min-height:0;
+          display:flex; flex-direction:column;
+          padding:6px; border-radius:14px;
+        }
+        canvas{ margin:auto; }
+        .seedline{ flex:0 0 auto; font-size:.78rem; padding:4px 2px 0; }
+        /* Registro acotado a 3 líneas fijas: lo más nuevo arriba */
+        .log{
+          flex:0 0 auto; margin-top:8px; padding:7px 12px;
+          height:74px; min-height:0; overflow:hidden; border-radius:10px;
+        }
+        .log li{ font-size:.9rem; line-height:1.35; padding:1px 0; }
+        /* Mando y acciones en una sola fila, justo bajo el tablero */
+        .controls{
+          flex:0 0 auto; display:flex; flex-wrap:nowrap;
+          gap:10px; margin-top:10px; align-items:stretch; justify-content:space-between;
+        }
+        .dpad{ grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 54px); gap:5px; }
+        .dpad button{ font-size:1.3rem; }
+        .actions{ flex:1 1 auto; max-width:none; width:auto; gap:6px; }
+        .actions button{ min-height:0; flex:1 1 0; padding:6px 12px; font-size:.9rem; }
+        .howto{ margin-top:14px; }
         /* Overlay compacto: título, texto y botón caben dentro del tablero
            sin cortarse ni necesitar scroll interno en pantallas de celular */
         .overlay{ padding:10px; }
@@ -264,6 +292,7 @@
   </head>
   <body>
     <div class="wrap">
+      <div class="game-col">
 
       <div class="hud" role="status" aria-live="polite">
         <div class="stat hp">
@@ -371,6 +400,7 @@
           </button>
         </div>
       </div>
+      </div><!-- /.game-col -->
 
       <p class="howto">
         <b>Cómo se juega.</b> Cada piso se genera al azar: explora con la luz de tu antorcha,
@@ -887,20 +917,39 @@
       camY = Math.max(0, Math.min(H - viewH, S.player.y - (viewH >> 1)));
     }
     function fitCanvas(){
-      var pad = mobileView() ? 12 : 16; // padding horizontal del marco
-      var w = canvas.parentElement.clientWidth - pad;
-      if (mobileView()){ viewW = Math.min(W, VIEW); viewH = Math.min(H, VIEW); }
+      var frame = canvas.parentElement;
+      var mobile = mobileView();
+      if (mobile){ viewW = Math.min(W, VIEW); viewH = Math.min(H, VIEW); }
       else { viewW = W; viewH = H; }
-      tile = Math.max(14, Math.floor(w / viewW));
+      var tileW = Math.floor((frame.clientWidth - (mobile ? 12 : 16)) / viewW);
+      var tileH = tileW;
+      if (mobile){
+        // En el cel el marco solo tiene el alto que le deja la columna de
+        // 100dvh: la casilla se calcula también contra ese alto (menos la
+        // línea de semilla y el padding vertical del marco)
+        var seed = frame.querySelector('.seedline');
+        var availH = frame.clientHeight - (seed ? seed.offsetHeight : 0) - 12;
+        tileH = Math.floor(availH / viewH);
+      }
+      tile = Math.max(mobile ? 10 : 14, Math.min(tileW, tileH));
       var dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = viewW * tile * dpr;
       canvas.height = viewH * tile * dpr;
+      if (mobile){
+        canvas.style.width = (viewW * tile) + 'px';
+        canvas.style.height = (viewH * tile) + 'px';
+      } else {
+        canvas.style.width = '';
+        canvas.style.height = '';
+      }
       canvas.style.aspectRatio = viewW + ' / ' + viewH;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       updateCam();
       if (S) draw();
     }
     window.addEventListener('resize', fitCanvas);
+    window.addEventListener('load', fitCanvas);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCanvas);
 
     function rr(x, y, w, h, r){
       ctx.beginPath();
