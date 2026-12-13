@@ -437,23 +437,23 @@
             <p class="sub" id="shop-stats"></p>
             <div class="shop-list">
               <button type="button" class="shop-item" data-buy="potion">
-                <span class="si-name"><span class="si-key">1</span>Poción de vida<small>Se guarda en tu inventario</small></span>
+                <span class="si-name"><span class="si-key">1</span>Poción de vida<small id="si-potion">Se guarda en tu inventario</small></span>
                 <span class="si-price" id="price-potion">—</span>
               </button>
               <button type="button" class="shop-item" data-buy="heal">
-                <span class="si-name"><span class="si-key">2</span>Curación completa<small>Restaura toda tu vida ahora</small></span>
+                <span class="si-name"><span class="si-key">2</span>Curación completa<small id="si-heal">Restaura toda tu vida ahora</small></span>
                 <span class="si-price" id="price-heal">—</span>
               </button>
               <button type="button" class="shop-item" data-buy="sword">
-                <span class="si-name"><span class="si-key">3</span>Mejora de espada<small>Ataque +1, permanente</small></span>
+                <span class="si-name"><span class="si-key">3</span>Mejora de espada<small id="si-sword">Ataque +1, permanente</small></span>
                 <span class="si-price" id="price-sword">—</span>
               </button>
               <button type="button" class="shop-item" data-buy="shield">
-                <span class="si-name"><span class="si-key">4</span>Mejora de escudo<small>Defensa +1, permanente</small></span>
+                <span class="si-name"><span class="si-key">4</span>Mejora de escudo<small id="si-shield">Defensa +1, permanente</small></span>
                 <span class="si-price" id="price-shield">—</span>
               </button>
               <button type="button" class="shop-item" data-buy="maxhp">
-                <span class="si-name"><span class="si-key">5</span>Mejora de vida máxima<small>+5 de vida máxima y cura esos 5</small></span>
+                <span class="si-name"><span class="si-key">5</span>Mejora de vida máxima<small id="si-maxhp">+5 de vida máxima y cura esos 5</small></span>
                 <span class="si-price" id="price-maxhp">—</span>
               </button>
             </div>
@@ -506,6 +506,8 @@
             Entre piso y piso, la <b>tienda del mercader</b> te deja gastar el oro en pociones,
             curación y mejoras permanentes (los precios suben con la profundidad).
             Cada 5 pisos te espera un <b>jefe</b>. Las pociones curan el 40% de tu vida máxima.
+            Los enemigos <b>élite</b> llevan corona dorada y avisan en el registro al verlos:
+            pega primero o busca posición, porque quien te alcanza no golpea hasta el turno siguiente.
             En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
             <kbd>Espacio</kbd> esperar, <kbd>Esc</kbd> o <kbd>P</kbd> pausa. En el cel también puedes
             tocar una casilla vecina para ir hacia ella; la vista se centra en tu personaje
@@ -530,7 +532,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.2';
+    var GAME_VERSION = 'v2.3';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -596,14 +598,17 @@
     var paused = false;   // menú de pausa abierto: el juego se congela
     var menuOpen = true;  // menú principal visible (así abre el juego)
 
+    /* f: género femenino para los textos («a la», «La…»).
+       elite: lleva corona y borde dorados, barra de vida siempre
+       visible y aviso en el registro al entrar en contacto visual. */
     var ENEMIES = [
-      { kind:'slime',    name:'Babosa de cueva', hp:6,  atk:3, def:0, xp:8,  gold:[1,6],   minFloor:1 },
+      { kind:'slime',    name:'Babosa de cueva', hp:5,  atk:2, def:0, xp:8,  gold:[1,6],   minFloor:1, f:true },
       { kind:'bat',      name:'Murciélago',      hp:5,  atk:4, def:0, xp:10, gold:[0,4],   minFloor:1, swift:true },
-      { kind:'spider',   name:'Araña cripta',    hp:9,  atk:5, def:1, xp:14, gold:[2,8],   minFloor:2 },
+      { kind:'spider',   name:'Araña cripta',    hp:9,  atk:5, def:1, xp:14, gold:[2,8],   minFloor:2, f:true },
       { kind:'skeleton', name:'Esqueleto',       hp:12, atk:6, def:1, xp:18, gold:[3,10],  minFloor:2 },
-      { kind:'orc',      name:'Orco saqueador',  hp:18, atk:8, def:2, xp:26, gold:[6,16],  minFloor:3 },
-      { kind:'wraith',   name:'Espectro',        hp:15, atk:10,def:1, xp:32, gold:[8,20],  minFloor:4 },
-      { kind:'golem',    name:'Gólem de piedra', hp:30, atk:9, def:4, xp:45, gold:[12,28], minFloor:5 }
+      { kind:'orc',      name:'Orco saqueador',  hp:18, atk:7, def:2, xp:26, gold:[6,16],  minFloor:3, elite:true },
+      { kind:'wraith',   name:'Espectro',        hp:15, atk:10,def:1, xp:32, gold:[8,20],  minFloor:4, elite:true },
+      { kind:'golem',    name:'Gólem de piedra', hp:30, atk:9, def:4, xp:45, gold:[12,28], minFloor:5, elite:true }
     ];
     var BOSS = { kind:'boss', name:'Señor de la Mazmorra', hp:55, atk:12, def:3, xp:120, gold:[40,80] };
 
@@ -660,19 +665,27 @@
         rooms.push({ x:rx, y:ry, w:rw, h:rh, cx:rx + (rw >> 1), cy:ry + (rh >> 1) });
         for (y = ry; y < ry + rh; y++) for (x = rx; x < rx + rw; x++) map[y][x] = 0;
       }
-      // Pasillos en L entre salas consecutivas (+ algún bucle extra)
+      // Pasillos en L entre salas consecutivas (+ algún bucle extra).
+      // Las casillas que el pasillo abre en la roca quedan registradas
+      // en `corridors` para dibujarlas con suelo más oscuro y un arco
+      // en las entradas, distintas del suelo de las salas.
+      var corridors = {};
+      function carve(cx, cy){
+        if (map[cy][cx] === 1) corridors[cx + ',' + cy] = true;
+        map[cy][cx] = 0;
+      }
       function corridor(x1, y1, x2, y2){
         var cx = x1, cy = y1;
         var horizFirst = chance(0.5);
-        function carveX(){ while (cx !== x2){ map[cy][cx] = 0; cx += Math.sign(x2 - cx); } }
-        function carveY(){ while (cy !== y2){ map[cy][cx] = 0; cy += Math.sign(y2 - cy); } }
+        function carveX(){ while (cx !== x2){ carve(cx, cy); cx += Math.sign(x2 - cx); } }
+        function carveY(){ while (cy !== y2){ carve(cx, cy); cy += Math.sign(y2 - cy); } }
         if (horizFirst){ carveX(); carveY(); } else { carveY(); carveX(); }
-        map[cy][cx] = 0;
+        carve(cx, cy);
       }
       for (i = 1; i < rooms.length; i++) corridor(rooms[i-1].cx, rooms[i-1].cy, rooms[i].cx, rooms[i].cy);
       if (rooms.length > 4 && chance(0.7)) corridor(rooms[0].cx, rooms[0].cy, rooms[rooms.length-1].cx, rooms[rooms.length-1].cy);
 
-      S.map = map; S.seen = seen; S.vis = vis;
+      S.map = map; S.seen = seen; S.vis = vis; S.corridors = corridors;
 
       // Jugador en la primera sala, escaleras en la última
       var p = S.player;
@@ -702,7 +715,7 @@
       for (i = 0; i < nChests; i++){ var ct = freeTile(4); if (ct) S.items.push({ type:'chest', x:ct.x, y:ct.y }); }
       var nGold = ri(3, 6);
       for (i = 0; i < nGold; i++){ var gt = freeTile(2); if (gt) S.items.push({ type:'gold', x:gt.x, y:gt.y, amount: ri(4, 18) }); }
-      var nPot = ri(1, 2);
+      var nPot = chance(0.55) ? 1 : 0; // pociones escasas en el suelo
       for (i = 0; i < nPot; i++){ var pt = freeTile(2); if (pt) S.items.push({ type:'potion', x:pt.x, y:pt.y }); }
       if (chance(0.55)){ var st = freeTile(5); if (st) S.items.push({ type: chance(0.5) ? 'sword' : 'shield', x:st.x, y:st.y }); }
 
@@ -716,6 +729,7 @@
         var scale = 1 + (S.floor - 1) * 0.16;
         S.enemies.push({
           kind: base.kind, name: base.name, swift: !!base.swift,
+          elite: !!base.elite, f: !!base.f, spotted: false,
           x: et.x, y: et.y,
           hp: Math.round(base.hp * scale), maxhp: Math.round(base.hp * scale),
           atk: Math.round(base.atk * (1 + (S.floor - 1) * 0.12)),
@@ -731,12 +745,13 @@
           kind:'boss', name: BOSS.name, swift:false, x: bt.x, y: bt.y,
           hp: Math.round(BOSS.hp * bs), maxhp: Math.round(BOSS.hp * bs),
           atk: Math.round(BOSS.atk * bs), def: BOSS.def, xp: Math.round(BOSS.xp * bs),
-          goldMin: BOSS.gold[0], goldMax: BOSS.gold[1], boss: true, flash: 0
+          goldMin: BOSS.gold[0], goldMax: BOSS.gold[1], boss: true, elite: false, f: false, spotted: false, flash: 0
         });
         log('Un rugido recorre el piso ' + S.floor + ': el Señor de la Mazmorra guarda las escaleras.', 'bad');
       }
       pruneEnemies();
       computeVis();
+      spotElites();
     }
 
     /* ---------- Visión (línea de vista por rayos) ---------- */
@@ -748,8 +763,14 @@
         if (x === x1 && y === y1) return true;
         if (!(x === x0 && y === y0) && S.map[y][x] === 1) return false;
         var e2 = 2 * err;
-        if (e2 > -dy){ err -= dy; x += sx; }
-        if (e2 < dx){ err += dx; y += sy; }
+        var nx = x, ny = y;
+        if (e2 > -dy){ err -= dy; nx += sx; }
+        if (e2 < dx){ err += dx; ny += sy; }
+        // Paso diagonal: si las dos casillas ortogonales de la esquina
+        // son pared, el rayo no se cuela entre ambas (nada de ver a
+        // través de las esquinas de los muros).
+        if (nx !== x && ny !== y && S.map[y][nx] === 1 && S.map[ny][x] === 1) return false;
+        x = nx; y = ny;
       }
       return true;
     }
@@ -773,6 +794,23 @@
     }
     function itemAt(x, y){ for (var i = 0; i < S.items.length; i++) if (S.items[i].x === x && S.items[i].y === y) return S.items[i]; return null; }
     function inBounds(x, y){ return x >= 0 && y >= 0 && x < W && y < H; }
+    /* Artículos según el género del enemigo: «Golpeas a la Babosa»,
+       «El Orco te golpea», «La Araña te golpea»… */
+    function artAl(e){ return e.f ? 'a la ' : 'al '; }
+    function artEl(e){ return e.f ? 'La ' : 'El '; }
+    /* Aviso al entrar en contacto visual con un élite o el jefe:
+       nombre, vida y ataque en el registro, una sola vez por enemigo. */
+    function spotElites(){
+      if (!S || !S.started || S.over) return;
+      for (var i = 0; i < S.enemies.length; i++){
+        var e = S.enemies[i];
+        if ((!e.elite && !e.boss) || e.spotted) continue;
+        if (S.vis[e.y] && S.vis[e.y][e.x]){
+          e.spotted = true;
+          log((e.boss ? '¡El jefe del piso! ' : '¡Élite a la vista! ') + e.name + ': ' + e.hp + ' PV, ataque ' + e.atk + '. Cuidado.', 'bad');
+        }
+      }
+    }
 
     /* ---------- Turnos ---------- */
     // La partida solo acepta acciones cuando ya se descendió (S.started),
@@ -802,6 +840,7 @@
       enemiesAct();
       pruneEnemies();
       computeVis();
+      spotElites();
       updateHUD(); draw();
       if (S.player.hp <= 0) gameOver();
     }
@@ -824,11 +863,11 @@
         var g = ri(foe.goldMin, foe.goldMax);
         p.gold += g;
         sfx.die();
-        log('Derrotas al ' + foe.name + '. +' + foe.xp + ' XP' + (g ? ', +' + g + ' de oro.' : '.'), 'good');
+        log('Derrotas ' + artAl(foe) + foe.name + '. +' + foe.xp + ' XP' + (g ? ', +' + g + ' de oro.' : '.'), 'good');
         gainXP(foe.xp);
         if (foe.boss) log('¡El Señor de la Mazmorra ha caído! Las escaleras quedan libres.', 'loot');
       } else {
-        log('Golpeas al ' + foe.name + ' por ' + d + ' de daño. Le quedan ' + foe.hp + ' PV.');
+        log('Golpeas ' + artAl(foe) + foe.name + ' por ' + d + ' de daño. Le quedan ' + foe.hp + ' PV.');
       }
     }
 
@@ -838,11 +877,16 @@
       while (p.xp >= p.xpNext){
         p.xp -= p.xpNext; p.lv++;
         p.xpNext = Math.round(p.xpNext * 1.45);
+        var hpBefore = p.hp;
         p.maxhp += 4; p.hp = Math.min(p.maxhp, p.hp + Math.ceil(p.maxhp * 0.5));
+        var healed = p.hp - hpBefore;
         p.atk += 1;
-        if (p.lv % 2 === 0) p.def += 1;
+        var defGain = 0;
+        if (p.lv % 2 === 0){ p.def += 1; defGain = 1; }
         sfx.level();
-        log('¡Subes al nivel ' + p.lv + '! Vida máxima ' + p.maxhp + ', ataque ' + p.atk + '.', 'loot');
+        log('¡Subes al nivel ' + p.lv + '! Vida máxima +4 (' + p.maxhp + '), ataque +1 (' + p.atk + ')' +
+            (defGain ? ', defensa +1 (' + p.def + ')' : '') +
+            (healed > 0 ? ' y recuperas ' + healed + ' PV.' : '.'), 'loot');
       }
     }
 
@@ -853,14 +897,17 @@
         var dist = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
         var aware = dist <= 9 && S.vis[e.y] && S.vis[e.y][e.x] || dist <= 2;
         var moves = (e.swift && chance(0.45)) ? 2 : 1;
+        var moved = false; // si se movió este turno, al llegar no pega: pega desde el siguiente
         for (var m = 0; m < moves; m++){
           dist = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
           if (dist === 1){
-            var d = dmgRoll(e.atk, p.def);
-            p.hp -= d;
-            addFloat(p.x, p.y, '-' + d, '#ff8f93');
-            sfx.hurt();
-            log('El ' + e.name + ' te golpea por ' + d + ' de daño.', 'bad');
+            if (!moved){
+              var d = dmgRoll(e.atk, p.def);
+              p.hp -= d;
+              addFloat(p.x, p.y, '-' + d, '#ff8f93');
+              sfx.hurt();
+              log(artEl(e) + e.name + ' te golpea por ' + d + ' de daño.', 'bad');
+            }
             break;
           }
           if (!aware) break;
@@ -876,7 +923,7 @@
             opts.push({ x:nx, y:ny, d:nd });
           }
           opts.sort(function(a, b){ return a.d - b.d; });
-          if (opts.length && opts[0].d < dist){ e.x = opts[0].x; e.y = opts[0].y; }
+          if (opts.length && opts[0].d < dist){ e.x = opts[0].x; e.y = opts[0].y; moved = true; }
           else break;
         }
       }
@@ -896,9 +943,9 @@
       S.items.splice(S.items.indexOf(item), 1);
       sfx.chest();
       var roll = rng();
-      if (roll < 0.45){ var g = ri(15, 40) + S.floor * 2; p.gold += g; log('El cofre guarda ' + g + ' monedas de oro.', 'loot'); }
-      else if (roll < 0.7){ p.potions++; log('Dentro del cofre hay una poción de vida.', 'good'); }
-      else if (roll < 0.85){ p.atk += 1; log('El cofre guarda una espada afilada. Ataque +1.', 'loot'); }
+      if (roll < 0.52){ var gBase = 16 + S.floor * 3; var g = ri(gBase, gBase + 6); p.gold += g; log('El cofre guarda ' + g + ' monedas de oro.', 'loot'); }
+      else if (roll < 0.64){ p.potions++; log('Dentro del cofre hay una poción de vida.', 'good'); }
+      else if (roll < 0.82){ p.atk += 1; log('El cofre guarda una espada afilada. Ataque +1.', 'loot'); }
       else { var heal = Math.ceil(p.maxhp * 0.3); p.hp = Math.min(p.maxhp, p.hp + heal); log('Una luz cálida sale del cofre: recuperas ' + heal + ' PV.', 'good'); }
     }
 
@@ -908,11 +955,12 @@
       if (p.potions <= 0){ log('No te quedan pociones.', 'bad'); return; }
       if (p.hp >= p.maxhp){ log('Ya tienes la vida al máximo.', 'bad'); return; }
       p.potions--;
-      var heal = Math.ceil(p.maxhp * 0.4);
-      p.hp = Math.min(p.maxhp, p.hp + heal);
+      var hpBefore = p.hp;
+      p.hp = Math.min(p.maxhp, p.hp + Math.ceil(p.maxhp * 0.4));
+      var healed = p.hp - hpBefore;
       sfx.potion();
-      addFloat(p.x, p.y, '+' + heal, '#57cc99');
-      log('Bebes una poción y recuperas ' + heal + ' PV.', 'good');
+      addFloat(p.x, p.y, '+' + healed, '#57cc99');
+      log('Bebes una poción y recuperas ' + healed + ' PV (ahora ' + p.hp + '/' + p.maxhp + ').', 'good');
       endTurn();
     }
 
@@ -959,6 +1007,16 @@
       document.getElementById('shop-stats').textContent =
         'Vida ' + Math.max(0, p.hp) + '/' + p.maxhp + ' · Ataque ' + p.atk +
         ' · Defensa ' + p.def + ' · Pociones ' + p.potions;
+      // Cada artículo dice qué hace con números: cuánto cura la poción
+      // y el cambio «actual → nuevo» de cada mejora.
+      var healAmt = Math.ceil(p.maxhp * 0.4);
+      document.getElementById('si-potion').textContent = 'Cura ' + healAmt + ' PV al beberla (40% de tu vida máxima)';
+      document.getElementById('si-heal').textContent = p.hp >= p.maxhp
+        ? 'Ya tienes la vida al máximo'
+        : 'Restaura toda tu vida ahora (te faltan ' + (p.maxhp - p.hp) + ' PV)';
+      document.getElementById('si-sword').textContent = 'Ataque ' + p.atk + ' → ' + (p.atk + 1) + ', permanente';
+      document.getElementById('si-shield').textContent = 'Defensa ' + p.def + ' → ' + (p.def + 1) + ', permanente';
+      document.getElementById('si-maxhp').textContent = 'Vida máxima ' + p.maxhp + ' → ' + (p.maxhp + 5) + ' y cura esos 5';
       ['potion','heal','sword','shield','maxhp'].forEach(function(key){
         document.getElementById('price-' + key).textContent = prices[key] + ' oro';
         var btn = document.querySelector('[data-buy="' + key + '"]');
@@ -1119,12 +1177,26 @@
           ctx.fillRect(px, py + tile - Math.max(2, tile * 0.14), tile, Math.max(2, tile * 0.14));
           if (S.map[y+1] && S.map[y+1][x] === 0){ ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(px, py + tile - 3, tile, 3); }
         } else {
+          var isCorr = !!(S.corridors && S.corridors[x + ',' + y]);
           var fshade = ((x * 3 + y * 11) % 4) * 3;
-          ctx.fillStyle = 'rgb(' + (26 + fshade) + ',' + (22 + fshade) + ',' + (36 + fshade) + ')';
+          if (isCorr){
+            // suelo de pasillo: más oscuro que el de las salas
+            ctx.fillStyle = 'rgb(' + (16 + fshade) + ',' + (13 + fshade) + ',' + (24 + fshade) + ')';
+          } else {
+            ctx.fillStyle = 'rgb(' + (26 + fshade) + ',' + (22 + fshade) + ',' + (36 + fshade) + ')';
+          }
           ctx.fillRect(px, py, tile, tile);
           ctx.strokeStyle = 'rgba(0,0,0,0.18)';
           ctx.lineWidth = 1;
           ctx.strokeRect(px + .5, py + .5, tile - 1, tile - 1);
+          if (isCorr && isDoorway(x, y)){
+            // arco de entrada: dintel y jambas de piedra clara donde
+            // el pasillo desemboca en una sala
+            ctx.fillStyle = 'rgba(146,130,190,0.85)';
+            ctx.fillRect(px, py, tile, Math.max(2, tile * 0.16));
+            ctx.fillRect(px, py, Math.max(2, tile * 0.12), tile * 0.52);
+            ctx.fillRect(px + tile - Math.max(2, tile * 0.12), py, Math.max(2, tile * 0.12), tile * 0.52);
+          }
         }
         if (!visNow){ ctx.fillStyle = 'rgba(4,2,10,0.62)'; ctx.fillRect(px, py, tile, tile); }
       }
@@ -1145,6 +1217,13 @@
         if (!S.vis[e.y][e.x]) continue;
         drawEnemy(e);
         if (e.flash > 0){ e.flash = 0; }
+      }
+      // Un enemigo parado sobre un cofre no lo tapa: el cofre asoma
+      // en miniatura en la esquina de la casilla
+      for (i = 0; i < S.items.length; i++){
+        var cit = S.items[i];
+        if (cit.type !== 'chest' || !S.vis[cit.y][cit.x]) continue;
+        if (enemyAt(cit.x, cit.y)) drawChestAt(cit.x * tile, cit.y * tile, true);
       }
       // Jugador
       drawPlayer(p.x * tile, p.y * tile);
@@ -1175,9 +1254,21 @@
       ctx.restore();
     }
 
+    // Casilla de pasillo que desemboca en una sala (suelo que no es
+    // de pasillo en alguna dirección): ahí se dibuja el arco.
+    function isDoorway(x, y){
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (var i = 0; i < 4; i++){
+        var nx = x + dirs[i][0], ny = y + dirs[i][1];
+        if (!inBounds(nx, ny) || S.map[ny][nx] !== 0) continue;
+        if (!S.corridors[nx + ',' + ny]) return true;
+      }
+      return false;
+    }
+
     function drawStairs(px, py, lit){
       ctx.save();
-      if (!lit) ctx.globalAlpha = 0.55;
+      if (!lit) ctx.globalAlpha = 0.85;
       ctx.fillStyle = '#0a0714'; rr(px + 2, py + 2, tile - 4, tile - 4, 3); ctx.fill();
       ctx.fillStyle = '#8e7cf0';
       for (var s = 0; s < 3; s++){
@@ -1189,17 +1280,48 @@
       ctx.lineTo(px + tile * .68, py + tile * .3);
       ctx.lineTo(px + tile * .32, py + tile * .3);
       ctx.closePath(); ctx.fill();
+      if (!lit){
+        // Ya descubiertas pero fuera de la luz: marca reconocible en
+        // lo explorado — marco arcano y flecha dorada hacia abajo.
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#c3b6ff'; ctx.lineWidth = 2;
+        rr(px + 1, py + 1, tile - 2, tile - 2, 4); ctx.stroke();
+        ctx.fillStyle = '#ffd94d';
+        ctx.beginPath();
+        ctx.moveTo(px + tile * .5, py + tile * .94);
+        ctx.lineTo(px + tile * .36, py + tile * .76);
+        ctx.lineTo(px + tile * .64, py + tile * .76);
+        ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     }
 
     function drawItem(it){
       var px = it.x * tile, py = it.y * tile, c = tile / 2;
       if (it.type === 'gold'){
+        // Montón de monedas: elipses apiladas vistas en escorzo y una
+        // moneda de pie con borde y brillo — se lee como tesoro.
+        ctx.fillStyle = '#b97f10';
+        for (var r = 0; r < 3; r++){
+          ctx.beginPath();
+          ctx.ellipse(px + c, py + tile*.74 - r * tile*.09, tile*.25 - r * tile*.02, tile*.075, 0, 0, 7);
+          ctx.fill();
+        }
         ctx.fillStyle = '#ffd94d';
-        ctx.beginPath(); ctx.arc(px + c - tile*.14, py + c + tile*.08, tile*.13, 0, 7); ctx.fill();
-        ctx.beginPath(); ctx.arc(px + c + tile*.12, py + c + tile*.12, tile*.11, 0, 7); ctx.fill();
+        for (r = 0; r < 3; r++){
+          ctx.beginPath();
+          ctx.ellipse(px + c, py + tile*.715 - r * tile*.09, tile*.25 - r * tile*.02, tile*.07, 0, 0, 7);
+          ctx.fill();
+        }
+        // moneda de pie sobre la pila
+        ctx.fillStyle = '#ffd94d';
+        ctx.beginPath(); ctx.arc(px + c + tile*.05, py + tile*.36, tile*.16, 0, 7); ctx.fill();
+        ctx.strokeStyle = '#b97f10'; ctx.lineWidth = Math.max(1.5, tile * .05);
+        ctx.beginPath(); ctx.arc(px + c + tile*.05, py + tile*.36, tile*.16, 0, 7); ctx.stroke();
+        ctx.strokeStyle = '#b97f10'; ctx.lineWidth = Math.max(1, tile * .03);
+        ctx.beginPath(); ctx.arc(px + c + tile*.05, py + tile*.36, tile*.095, 0, 7); ctx.stroke();
         ctx.fillStyle = '#fff3b0';
-        ctx.beginPath(); ctx.arc(px + c - tile*.17, py + c + tile*.04, tile*.045, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(px + c, py + tile*.3, tile*.04, 0, 7); ctx.fill();
       } else if (it.type === 'potion'){
         ctx.fillStyle = '#e5484d';
         rr(px + c - tile*.13, py + tile*.38, tile*.26, tile*.34, tile*.1); ctx.fill();
@@ -1210,10 +1332,7 @@
         ctx.fillStyle = 'rgba(255,255,255,.5)';
         ctx.fillRect(px + c - tile*.09, py + tile*.44, tile*.05, tile*.18);
       } else if (it.type === 'chest'){
-        ctx.fillStyle = '#8a5a2b'; rr(px + tile*.14, py + tile*.3, tile*.72, tile*.48, 3); ctx.fill();
-        ctx.fillStyle = '#a06a35'; rr(px + tile*.14, py + tile*.2, tile*.72, tile*.2, 4); ctx.fill();
-        ctx.fillStyle = '#ffd94d'; ctx.fillRect(px + c - tile*.07, py + tile*.36, tile*.14, tile*.18);
-        ctx.fillStyle = '#7c4d08'; ctx.beginPath(); ctx.arc(px + c, py + tile*.44, tile*.035, 0, 7); ctx.fill();
+        drawChestAt(px, py, false);
       } else if (it.type === 'sword'){
         ctx.save(); ctx.translate(px + c, py + c); ctx.rotate(-0.7);
         ctx.fillStyle = '#dfe6f2'; ctx.fillRect(-tile*.045, -tile*.36, tile*.09, tile*.52);
@@ -1233,6 +1352,23 @@
         ctx.fillStyle = '#5f7fb8';
         ctx.beginPath(); ctx.arc(px + c, py + tile*.46, tile*.1, 0, 7); ctx.fill();
       }
+    }
+
+    // Cofre del tesoro; con mini=true se dibuja reducido en la
+    // esquina inferior izquierda (cuando un enemigo lo pisa).
+    function drawChestAt(px, py, mini){
+      ctx.save();
+      if (mini){
+        ctx.translate(px + tile * .02, py + tile * .4);
+        ctx.scale(0.58, 0.58);
+        ctx.translate(-px, -py);
+      }
+      var c = tile / 2;
+      ctx.fillStyle = '#8a5a2b'; rr(px + tile*.14, py + tile*.3, tile*.72, tile*.48, 3); ctx.fill();
+      ctx.fillStyle = '#a06a35'; rr(px + tile*.14, py + tile*.2, tile*.72, tile*.2, 4); ctx.fill();
+      ctx.fillStyle = '#ffd94d'; ctx.fillRect(px + c - tile*.07, py + tile*.36, tile*.14, tile*.18);
+      ctx.fillStyle = '#7c4d08'; ctx.beginPath(); ctx.arc(px + c, py + tile*.44, tile*.035, 0, 7); ctx.fill();
+      ctx.restore();
     }
 
     function drawPlayer(px, py){
@@ -1271,6 +1407,13 @@
     function drawEnemy(e){
       var px = e.x * tile, py = e.y * tile, c = tile / 2;
       var s = e.boss ? 1.25 : 1;
+      if (e.elite){
+        // Marcador de élite: borde dorado sobre la casilla
+        ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1.5, py + 1.5, tile - 3, tile - 3);
+        ctx.strokeStyle = 'rgba(229,72,77,0.55)'; ctx.lineWidth = 1;
+        ctx.strokeRect(px + 4.5, py + 4.5, tile - 9, tile - 9);
+      }
       ctx.save();
       ctx.translate(px + c, py + c); ctx.scale(s, s); ctx.translate(-c, -tile * 0.02);
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -1380,8 +1523,23 @@
         ctx.beginPath(); ctx.moveTo(tile*.52, tile*.42); ctx.lineTo(tile*.55, tile*.52); ctx.lineTo(tile*.58, tile*.42); ctx.closePath(); ctx.fill();
       }
       ctx.restore();
-      // barra de vida del enemigo si está dañado
-      if (e.hp < e.maxhp){
+      if (e.elite){
+        // Corona dorada flotando sobre la cabeza del élite
+        var kx = px + c, ky = py - tile * .04;
+        ctx.fillStyle = '#ffd94d'; ctx.strokeStyle = '#b97f10'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(kx - tile*.17, ky);
+        ctx.lineTo(kx - tile*.17, ky - tile*.13);
+        ctx.lineTo(kx - tile*.08, ky - tile*.05);
+        ctx.lineTo(kx, ky - tile*.16);
+        ctx.lineTo(kx + tile*.08, ky - tile*.05);
+        ctx.lineTo(kx + tile*.17, ky - tile*.13);
+        ctx.lineTo(kx + tile*.17, ky);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      // barra de vida del enemigo: siempre en los élite, y en el
+      // resto solo cuando está dañado
+      if (e.hp < e.maxhp || e.elite){
         var wpx = tile * (e.boss ? 1.1 : 0.8);
         var bx = px + (tile - wpx) / 2, by = py + 1;
         ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx, by, wpx, 4);
