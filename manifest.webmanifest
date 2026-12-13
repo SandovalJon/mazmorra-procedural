@@ -1,0 +1,14 @@
+{
+  "name": "Mazmorra Procedural",
+  "short_name": "Mazmorra",
+  "description": "Roguelike para navegador: cada partida genera su mazmorra.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0c0a12",
+  "theme_color": "#0c0a12",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
