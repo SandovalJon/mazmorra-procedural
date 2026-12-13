@@ -261,10 +261,12 @@
         }
         canvas{ margin:auto; }
         .seedline{ flex:0 0 auto; font-size:.78rem; padding:4px 2px 0; }
-        /* Registro acotado a 3 líneas fijas: lo más nuevo arriba */
+        /* Registro acotado a 3 líneas fijas: lo más nuevo arriba; si una
+           entrada ocupa más líneas, el registro se desplaza por dentro
+           en vez de recortarla */
         .log{
           flex:0 0 auto; margin-top:8px; padding:7px 12px;
-          height:74px; min-height:0; overflow:hidden; border-radius:10px;
+          height:74px; min-height:0; overflow-y:auto; overflow-x:hidden; border-radius:10px;
         }
         .log li{ font-size:.9rem; line-height:1.35; padding:1px 0; }
         /* Mando y acciones en una sola fila, justo bajo el tablero */
@@ -274,8 +276,22 @@
         }
         .dpad{ grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 54px); gap:5px; }
         .dpad button{ font-size:1.3rem; }
-        .actions{ flex:1 1 auto; max-width:none; width:auto; gap:6px; }
-        .actions button{ min-height:0; flex:1 1 0; padding:6px 12px; font-size:.9rem; }
+        /* Acciones en rejilla 2×2 junto al mando (antes: una columna de 4
+           botones que se repartían el alto del mando con min-height:0 y
+           la etiqueta + pista lado a lado no cabían). Cada botón guarda
+           un tamaño mínimo legible; etiqueta y pista van apiladas y
+           centradas, y el texto se lee completo. */
+        .actions{
+          flex:1 1 auto; max-width:none; width:auto; min-width:0;
+          display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:6px;
+        }
+        .actions button{
+          min-height:56px; min-width:0; padding:6px 4px; font-size:.84rem; line-height:1.15;
+          flex-direction:column; justify-content:center; align-items:center; gap:2px;
+          text-align:center; white-space:normal;
+        }
+        .actions button span{ min-width:0; }
+        .actions button .hint{ font-size:.72rem; line-height:1.2; }
         .howto{ margin-top:14px; }
         /* Overlay compacto: título, texto y botón caben dentro del tablero
            sin cortarse ni necesitar scroll interno en pantallas de celular */
@@ -286,12 +302,18 @@
         .overlay .sub{ font-size:.82rem; }
         .overlay .big-btn{ min-height:48px; margin-top:4px; padding:10px 24px; font-size:1rem; }
         /* La tienda tiene 5 compras: en el cel cubre casi toda la pantalla
-           para que los botones queden grandes y sin scroll interno */
+           para que los botones queden grandes; si aun así el contenido
+           supera el alto, se desplaza por dentro (regla siguiente) */
         .shop{
           position:fixed; inset:10px; z-index:60;
           border:1px solid var(--panel-edge); border-radius:16px;
           padding:14px 14px max(14px, env(safe-area-inset-bottom, 0px));
         }
+        /* La tienda se desplaza por dentro si el contenido supera el
+           alto: el interior mide al menos el panel completo y centra su
+           contenido, así el inicio nunca queda recortado ni inalcanzable */
+        .shop{ display:block; overflow-y:auto; }
+        .shop-inner{ min-height:100%; margin:0 auto; justify-content:center; }
         .shop-item{ min-height:54px; }
         .shop-item .si-key{ display:none; }
       }
@@ -331,23 +353,36 @@
         .stat .v{ font-size:.92rem; }
         .hpbar{ height:5px; margin-top:3px; }
         .xpbar{ height:4px; margin-top:3px; }
-        /* Registro corto bajo el HUD */
+        /* Registro corto bajo el HUD; con scroll interno si una entrada
+           ocupa más líneas, para que nada quede recortado */
         .log{
           grid-column:2; grid-row:2;
           margin:0; padding:6px 10px; height:62px; min-height:0;
-          overflow:hidden; border-radius:10px;
+          overflow-y:auto; overflow-x:hidden; border-radius:10px;
         }
         .log li{ font-size:.84rem; line-height:1.3; padding:1px 0; }
         /* Mando y acciones al pie de la columna derecha */
         .controls{
           grid-column:2; grid-row:3;
           margin:0; display:flex; flex-wrap:nowrap; gap:8px;
-          align-items:center; justify-content:space-between; min-height:0;
+          align-items:stretch; justify-content:space-between; min-height:0;
         }
-        .dpad{ grid-template-columns:repeat(3, 46px); grid-template-rows:repeat(3, 46px); gap:4px; }
+        .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; align-self:center; }
         .dpad button{ font-size:1.15rem; }
-        .actions{ flex:1 1 auto; max-width:none; gap:5px; }
-        .actions button{ min-height:0; flex:1 1 0; padding:4px 9px; font-size:.8rem; }
+        /* Acciones en rejilla 2×2 junto al mando (antes: una columna de 4
+           botones con flex:1 y min-height:0 que se aplastaban contra el
+           alto sobrante y recortaban el texto). Cada botón guarda un
+           tamaño mínimo legible, el texto va centrado y puede saltar de
+           línea dentro del botón sin salirse de la columna. */
+        .actions{
+          flex:1 1 auto; max-width:none; min-width:0;
+          display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:6px;
+        }
+        .actions button{
+          min-height:44px; min-width:0; padding:6px 8px; font-size:.82rem; line-height:1.2;
+          justify-content:center; text-align:center; white-space:normal;
+        }
+        .actions button span{ min-width:0; }
         .actions button .hint{ display:none; }
         .howto{ display:none; }
         /* Overlay compacto dentro del tablero, como en vertical */
@@ -363,6 +398,9 @@
           border:1px solid var(--panel-edge); border-radius:16px;
           padding:12px 12px max(12px, env(safe-area-inset-bottom, 0px));
         }
+        /* Igual que en vertical: scroll interno seguro, sin recortes */
+        .shop{ display:block; overflow-y:auto; }
+        .shop-inner{ min-height:100%; margin:0 auto; justify-content:center; }
         .shop h1{ font-size:1.4rem; }
         .shop-list{ max-width:520px; }
         .shop-item{ min-height:46px; padding:6px 12px; }
