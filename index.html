@@ -234,6 +234,12 @@
       .actions button:disabled{ opacity:.45; cursor:not-allowed; }
       .btn-potion{ border-color:#3f5a3a !important; }
       .btn-new{ border-color:#5a3a3f !important; }
+      /* Botón de acción armado por la confirmación en dos toques:
+         mismo aviso en rojo que en los botones de menú. */
+      .actions button.armed{
+        border-color:var(--blood) !important; color:#ffb3b8;
+        background:rgba(96, 26, 36, 0.55);
+      }
 
       /* ---------- Botones de menú e instrucciones dentro del menú ---------- */
       .menu-btn{
@@ -555,6 +561,9 @@
             Entre piso y piso, la <b>tienda del mercader</b> te deja gastar el oro en pociones,
             curación y mejoras permanentes (los precios suben con la profundidad).
             Cada 5 pisos te espera un <b>jefe</b>. Las pociones curan el 40% de tu vida máxima.
+            Tu partida se <b>guarda sola</b> en este navegador turno a turno: si cierras el juego,
+            al volver el menú te ofrecerá <b>Continuar</b> justo donde ibas; pero si mueres,
+            el guardado se borra con tu héroe y toca empezar de nuevo.
             Los enemigos <b>élite</b> llevan corona dorada y avisan en el registro al verlos:
             pega primero o busca posición, porque quien te alcanza no golpea hasta el turno siguiente.
             En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
@@ -582,14 +591,15 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.9';
+    var GAME_VERSION = 'v2.11';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
     /* ============================================================
        MAZMORRA PROCEDURAL — roguelike por turnos
        Generación: salas aleatorias + pasillos en L, BFS de control.
-       Todo el estado vive en memoria durante la sesión.
+       El estado vive en memoria y, desde la v2.11, se guarda solo
+       en el navegador turno a turno (ver «Guardado automático»).
        ============================================================ */
 
     var W = 40, H = 28;               // tiles del mapa
@@ -600,12 +610,18 @@
     /* ---------- RNG con semilla (mulberry32) ---------- */
     function RNG(seed){
       var a = seed >>> 0;
-      return function(){
+      var f = function(){
         a |= 0; a = (a + 0x6D2B79F5) | 0;
         var t = Math.imul(a ^ (a >>> 15), 1 | a);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
+      // El guardado automático guarda y restaura el estado interno
+      // del generador, para que la partida retomada siga la misma
+      // secuencia de azar que llevaba.
+      f.getState = function(){ return a >>> 0; };
+      f.setState = function(s){ a = s >>> 0; };
+      return f;
     }
     var rng = Math.random;
     function ri(min, max){ return min + Math.floor(rng() * (max - min + 1)); }
@@ -889,6 +905,169 @@
     var paused = false;   // menú de pausa abierto: el juego se congela
     var menuOpen = true;  // menú principal visible (así abre el juego)
 
+    /* ---------- Guardado automático (v2.11) ----------
+       La partida se guarda sola en el navegador (localStorage) turno
+       a turno, con el estado completo: semilla, piso y su mapa ya
+       generado, jugador (vida, ataque, defensa, nivel, XP, oro,
+       pociones y las mejoras de equipo, que viven en atk/def),
+       enemigos, objetos, escaleras, lo explorado y lo visible, el
+       estado interno del azar y el registro de mensajes. El propio
+       guardado lleva dentro su número de versión de formato
+       (SAVE_VERSION): si al abrir el juego el guardado falta, está
+       corrupto o es de otra versión de formato, se descarta en
+       silencio y el juego arranca normal, sin romperse. Reglas
+       estrictas: al MORIR el guardado se borra (nada de resucitar
+       partidas viejas) y al empezar una partida nueva se borra el
+       guardado anterior. Con un guardado válido, al abrir el juego
+       el estado se restaura tal cual detrás del menú principal, que
+       ofrece «Continuar» (refreshMenu ya lo hace cuando hay partida
+       en curso), y la música procedural vuelve con su semilla, que
+       es la de la partida (Music.setSeed). Todo acceso al
+       almacenamiento va envuelto en try/catch: si el navegador lo
+       bloquea o está lleno, el juego sigue igual, solo sin guardar. */
+    var SAVE_KEY = 'mazmorra-procedural-save';
+    var SAVE_VERSION = 1; // versión del FORMATO de guardado, no del juego
+
+    function saveGame(){
+      if (!S || !S.started || S.over) return;
+      try{
+        var logEntries = [];
+        if (typeof logEl !== 'undefined' && logEl){
+          for (var i = 0; i < logEl.children.length; i++){
+            logEntries.push({ t: logEl.children[i].textContent, c: logEl.children[i].className || '' });
+          }
+        }
+        var data = {
+          v: SAVE_VERSION,
+          seed: S.seed,
+          floor: S.floor,
+          turn: S.turn,
+          kills: S.kills,
+          player: S.player,
+          map: S.map,
+          seen: S.seen,
+          vis: S.vis,
+          corridors: S.corridors || {},
+          enemies: S.enemies,
+          items: S.items,
+          stairs: S.stairs,
+          shopOpen: !!shopOpen,
+          rngState: (rng && typeof rng.getState === 'function') ? rng.getState() : null,
+          log: logEntries
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      }catch(e){ /* almacenamiento no disponible o lleno: el juego sigue sin guardar */ }
+    }
+    function clearSave(){
+      try{ localStorage.removeItem(SAVE_KEY); }catch(e){ /* sin almacenamiento: nada que borrar */ }
+    }
+    // Un guardado solo sirve si trae la versión de formato actual y
+    // el estado completo y coherente, revisado pieza a pieza: semilla
+    // y contadores numéricos; jugador vivo y completo sobre una
+    // casilla de suelo; el mapa y las capas de visión y exploración
+    // con el tamaño exacto del tablero (cada fila, un array de W);
+    // cada enemigo y cada objeto, un registro con coordenadas dentro
+    // del tablero y sus campos numéricos esenciales; y las escaleras
+    // dentro del tablero. Cualquier pieza que falte o venga torcida
+    // marca el guardado como corrupto y se descarta entero.
+    function validSave(d){
+      if (!d || typeof d !== 'object') return false;
+      if (d.v !== SAVE_VERSION) return false;
+      if (typeof d.seed !== 'number' || !isFinite(d.seed)) return false;
+      if (typeof d.floor !== 'number' || d.floor < 1) return false;
+      if (typeof d.turn !== 'number' || d.turn < 0) return false;
+      if (typeof d.kills !== 'number' || d.kills < 0) return false;
+      var p = d.player;
+      if (!p || typeof p !== 'object') return false;
+      if (typeof p.x !== 'number' || typeof p.y !== 'number') return false;
+      if (typeof p.hp !== 'number' || p.hp <= 0) return false;
+      if (typeof p.maxhp !== 'number' || p.maxhp < 1) return false;
+      if (typeof p.atk !== 'number' || typeof p.def !== 'number') return false;
+      if (typeof p.lv !== 'number' || typeof p.xp !== 'number' || typeof p.xpNext !== 'number') return false;
+      if (typeof p.gold !== 'number' || typeof p.potions !== 'number') return false;
+      if (!Array.isArray(d.map) || d.map.length !== H) return false;
+      if (!Array.isArray(d.seen) || d.seen.length !== H) return false;
+      if (!Array.isArray(d.vis) || d.vis.length !== H) return false;
+      for (var y = 0; y < H; y++){
+        if (!Array.isArray(d.map[y]) || d.map[y].length !== W) return false;
+        if (!Array.isArray(d.seen[y]) || d.seen[y].length !== W) return false;
+        if (!Array.isArray(d.vis[y]) || d.vis[y].length !== W) return false;
+      }
+      if (!inBounds(p.x, p.y) || d.map[p.y][p.x] !== 0) return false;
+      if (!Array.isArray(d.enemies)) return false;
+      for (var i = 0; i < d.enemies.length; i++){
+        var e = d.enemies[i];
+        if (!e || typeof e !== 'object') return false;
+        if (typeof e.x !== 'number' || typeof e.y !== 'number' || !inBounds(e.x, e.y)) return false;
+        if (typeof e.hp !== 'number' || e.hp <= 0) return false;
+        if (typeof e.maxhp !== 'number' || typeof e.atk !== 'number' || typeof e.def !== 'number') return false;
+        if (typeof e.xp !== 'number' || typeof e.goldMin !== 'number' || typeof e.goldMax !== 'number') return false;
+        if (typeof e.kind !== 'string' || typeof e.name !== 'string') return false;
+      }
+      if (!Array.isArray(d.items)) return false;
+      var itemTypes = { chest:true, gold:true, potion:true, sword:true, shield:true };
+      for (i = 0; i < d.items.length; i++){
+        var it = d.items[i];
+        if (!it || typeof it !== 'object') return false;
+        if (typeof it.x !== 'number' || typeof it.y !== 'number' || !inBounds(it.x, it.y)) return false;
+        if (!itemTypes[it.type]) return false;
+        if (it.type === 'gold' && typeof it.amount !== 'number') return false;
+      }
+      if (!d.stairs || typeof d.stairs.x !== 'number' || typeof d.stairs.y !== 'number') return false;
+      if (!inBounds(d.stairs.x, d.stairs.y)) return false;
+      if (d.corridors != null && (typeof d.corridors !== 'object' || Array.isArray(d.corridors))) return false;
+      return true;
+    }
+    // Lee y valida el guardado; si no sirve, lo descarta y devuelve null.
+    function loadSave(){
+      var raw = null;
+      try{ raw = localStorage.getItem(SAVE_KEY); }catch(e){ return null; }
+      if (!raw) return null;
+      var d = null;
+      try{ d = JSON.parse(raw); }catch(e){ clearSave(); return null; }
+      if (!validSave(d)){ clearSave(); return null; }
+      return d;
+    }
+    // Restaura el estado completo desde un guardado válido y deja el
+    // juego listo detrás del menú principal, que ofrecerá «Continuar».
+    function restoreSave(d){
+      rng = RNG(d.seed);
+      if (typeof d.rngState === 'number' && isFinite(d.rngState)) rng.setState(d.rngState);
+      Music.setSeed(d.seed); // la música vuelve con la semilla de la partida
+      Music.setFloor(d.floor);
+      S = {
+        seed: d.seed,
+        started: true,
+        floor: d.floor,
+        turn: d.turn,
+        kills: d.kills,
+        over: false,
+        player: d.player,
+        map: d.map, seen: d.seen, vis: d.vis,
+        corridors: d.corridors || {},
+        enemies: d.enemies, items: d.items, stairs: d.stairs
+      };
+      floats = [];
+      pruneEnemies(); // red de seguridad: fuera cualquier enemigo sobre una pared
+      shopOpen = !!d.shopOpen;
+      paused = false;
+      menuOpen = true;
+      document.getElementById('shop').hidden = !shopOpen;
+      if (shopOpen) renderShop();
+      document.getElementById('pause').hidden = true;
+      document.getElementById('seed-label').textContent = '#' + d.seed;
+      // El registro vuelve tal cual quedó: mismas líneas, mismo orden.
+      logClear();
+      if (Array.isArray(d.log)){
+        for (var i = 0; i < d.log.length; i++){
+          var li = document.createElement('li');
+          li.textContent = (d.log[i] && d.log[i].t) || '';
+          if (d.log[i] && d.log[i].c) li.className = d.log[i].c;
+          logEl.appendChild(li);
+        }
+      }
+    }
+
     /* f: género femenino para los textos («a la», «La…»).
        elite: lleva corona y borde dorados, barra de vida siempre
        visible y aviso en el registro al entrar en contacto visual. */
@@ -904,6 +1083,7 @@
     var BOSS = { kind:'boss', name:'Señor de la Mazmorra', hp:55, atk:12, def:3, xp:120, gold:[40,80] };
 
     function newGame(){
+      clearSave(); // partida nueva: el guardado anterior se borra (v2.11)
       var seed = Math.floor(Math.random() * 900000) + 100000;
       rng = RNG(seed);
       Music.setSeed(seed); // la semilla también fija la música de esta mazmorra
@@ -932,6 +1112,7 @@
       document.getElementById('seed-label').textContent = '#' + seed;
       hideOverlay();
       updateHUD(); draw();
+      saveGame(); // primer guardado de la partida nueva (v2.11)
     }
 
     /* ---------- Generación procedural del piso ---------- */
@@ -1136,7 +1317,8 @@
       computeVis();
       spotElites();
       updateHUD(); draw();
-      if (S.player.hp <= 0) gameOver();
+      if (S.player.hp <= 0) gameOver(); // morir borra el guardado (v2.11)
+      else saveGame(); // guardado automático, turno a turno (v2.11)
     }
 
     function dmgRoll(atk, def){
@@ -1292,6 +1474,7 @@
       renderShop();
       document.getElementById('shop').hidden = false;
       log('Un mercader te espera entre pisos con su carreta. Gasta tu oro o sigue bajando.', 'loot');
+      saveGame(); // bajar de piso también se guarda, con la tienda abierta (v2.11)
     }
     function closeShop(){
       if (!shopOpen) return;
@@ -1301,6 +1484,7 @@
       genFloor();
       log('Bajas al piso ' + S.floor + '. Los monstruos aquí son más duros.', S.floor % 5 === 0 ? 'bad' : '');
       updateHUD(); draw();
+      saveGame(); // el piso recién generado queda guardado (v2.11)
     }
     function renderShop(){
       var p = S.player, prices = shopPrices();
@@ -1339,12 +1523,14 @@
       else if (key === 'shield'){ p.def++; sfx.chest(); log('Escudo reforzado en la tienda: defensa +1 (ahora ' + p.def + ').', 'loot'); }
       else if (key === 'maxhp'){ p.maxhp += 5; p.hp = Math.min(p.maxhp, p.hp + 5); sfx.level(); log('Vida máxima +5 (ahora ' + p.maxhp + ') y recuperas 5 PV.', 'loot'); }
       updateHUD(); renderShop(); draw();
+      saveGame(); // cada compra queda guardada (v2.11)
     }
 
     function score(){ return S.player.gold + S.kills * 15 + (S.floor - 1) * 100 + S.player.lv * 25; }
 
     function gameOver(){
       S.over = true;
+      clearSave(); // al morir el guardado se borra: nada de resucitar partidas viejas (v2.11)
       wakeUI(); // la muerte despierta la interfaz (v2.7)
       sfx.die();
       document.getElementById('fs-gold').textContent = S.player.gold;
@@ -1949,7 +2135,11 @@
       if (!btn || !btn.dataset.armed) return;
       delete btn.dataset.armed;
       btn.classList.remove('armed');
-      btn.textContent = btn.dataset.label;
+      // Los botones con estructura interna (el «Nueva partida» de la
+      // barra de acciones lleva título y pista en dos <span>) se
+      // restauran por su HTML guardado; el resto, por su texto.
+      if (btn.dataset.labelHTML) btn.innerHTML = btn.dataset.labelHTML;
+      else btn.textContent = btn.dataset.label;
       if (confirmTimers[btn.id]){ clearTimeout(confirmTimers[btn.id]); delete confirmTimers[btn.id]; }
     }
     function disarmAllConfirms(){
@@ -1957,6 +2147,7 @@
       disarmConfirm(document.getElementById('pause-restart'));
       disarmConfirm(document.getElementById('menu-refresh'));
       disarmConfirm(document.getElementById('pause-refresh'));
+      disarmConfirm(document.getElementById('btn-new'));
     }
     function armable(btn, action){
       btn.dataset.label = btn.textContent;
@@ -2001,31 +2192,40 @@
        cerrar y reabrir a mano. Navega a la misma dirección con un
        parámetro de versión nuevo (la marca de tiempo) y con
        location.replace, así la copia vieja no queda en el historial.
-       Como recargar descarta la partida en curso, con una partida
-       viva el botón pide confirmación con el mismo patrón de dos
-       toques que «Nueva partida»/«Reiniciar»: el primer toque lo
-       arma («¿Seguro? Se pierde la partida») y solo el segundo
-       actualiza; sin partida en curso, actualiza directo. */
+       Desde el guardado automático (v2.11) actualizar ya NO pierde
+       la partida: antes de recargar se guarda el estado tal cual y
+       al volver el menú principal ofrece «Continuar», así que el
+       botón actualiza directo, sin la confirmación en dos toques
+       («¿Seguro? Se pierde la partida») que pedía hasta la v2.10. */
     function refreshGame(){
+      saveGame(); // por si el último cambio aún no se había guardado
       var url = window.location.pathname + '?v=' + Date.now();
       window.location.replace(url);
     }
     Array.prototype.forEach.call(document.querySelectorAll('.btn-refresh'), function(btn){
-      btn.dataset.label = btn.textContent;
-      btn.addEventListener('click', function(){
-        if (!gameInProgress()){ refreshGame(); return; }
-        if (btn.dataset.armed){
-          disarmConfirm(btn);
-          refreshGame();
-        } else {
-          btn.dataset.armed = '1';
-          btn.classList.add('armed');
-          btn.textContent = '¿Seguro? Se pierde la partida';
-          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
-        }
-      });
+      btn.addEventListener('click', refreshGame);
     });
-    document.getElementById('btn-new').addEventListener('click', function(){ newGame(); });
+    /* Botón «Nueva partida» de la barra de acciones (visible durante
+       la partida): es otro camino que descarta la partida en curso,
+       así que exige la misma confirmación en dos toques que el
+       «Nueva partida» del menú principal y el «Reiniciar partida» de
+       la pausa — primer toque lo arma en rojo («¿Seguro? Toca de
+       nuevo»), segundo toque dentro de 3 s empieza la partida nueva,
+       y sin partida en curso empieza directo. */
+    var btnNew = document.getElementById('btn-new');
+    btnNew.dataset.labelHTML = btnNew.innerHTML;
+    btnNew.addEventListener('click', function(){
+      if (!gameInProgress()){ newGame(); return; }
+      if (btnNew.dataset.armed){
+        disarmConfirm(btnNew);
+        newGame();
+      } else {
+        btnNew.dataset.armed = '1';
+        btnNew.classList.add('armed');
+        btnNew.innerHTML = '<span>¿Seguro?</span><span class="hint">toca de nuevo</span>';
+        confirmTimers[btnNew.id] = setTimeout(function(){ disarmConfirm(btnNew); }, 3000);
+      }
+    });
     document.getElementById('btn-potion').addEventListener('click', drinkPotion);
     document.getElementById('btn-wait').addEventListener('click', waitTurn);
     document.getElementById('btn-sound').addEventListener('click', function(){
@@ -2140,14 +2340,23 @@
 
     /* ---------- Arranque ---------- */
     fitCanvas();
-    // Estado inicial detrás del overlay de bienvenida
-    rng = RNG(12345);
-    S = { seed: 12345, started: false, floor: 1, turn: 0, kills: 0, over: false,
-          player: { x:0, y:0, hp:22, maxhp:22, atk:5, def:0, lv:1, xp:0, xpNext:30, gold:0, potions:1 },
-          map:null, seen:null, vis:null, enemies:[], items:[], stairs:null };
-    genFloor();
-    document.getElementById('seed-label').textContent = '#······';
-    log('La antorcha crepita sobre la piedra húmeda. Cuando estés listo, desciende.', '');
+    // Si hay una partida guardada válida (v2.11), se restaura tal cual
+    // detrás del menú principal, que ofrecerá «Continuar»; si el
+    // guardado es de otra versión de formato o está corrupto,
+    // loadSave() ya lo descartó y se arranca como siempre.
+    var savedGame = loadSave();
+    if (savedGame){
+      restoreSave(savedGame);
+    } else {
+      // Estado inicial detrás del overlay de bienvenida
+      rng = RNG(12345);
+      S = { seed: 12345, started: false, floor: 1, turn: 0, kills: 0, over: false,
+            player: { x:0, y:0, hp:22, maxhp:22, atk:5, def:0, lv:1, xp:0, xpNext:30, gold:0, potions:1 },
+            map:null, seen:null, vis:null, enemies:[], items:[], stairs:null };
+      genFloor();
+      document.getElementById('seed-label').textContent = '#······';
+      log('La antorcha crepita sobre la piedra húmeda. Cuando estés listo, desciende.', '');
+    }
     updateHUD(); draw();
     refreshMenu();
     </script>
