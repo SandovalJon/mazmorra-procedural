@@ -111,13 +111,17 @@
       body.ui-hidden .hud,
       body.ui-hidden .log,
       body.ui-hidden .controls{ display:none; }
-      /* ---------- Desvanecimiento por inactividad (v2.6) ----------
-         Tras unos segundos sin actividad, el HUD y el registro bajan
-         suavemente hasta ~13% de opacidad para no tapar la mazmorra
-         (arriba a la izquierda). La salida es lenta y suave; el regreso
-         es casi instantáneo porque al quitarse la clase manda la
-         transición corta de la regla base. El mando, los botones de
-         acción y el botón ojo NO participan: siempre visibles. */
+      /* ---------- Desvanecimiento por inactividad (v2.7) ----------
+         Tras unos segundos sin un motivo para mirar, el HUD y el
+         registro bajan suavemente hasta ~13% de opacidad para no
+         tapar la mazmorra (arriba a la izquierda). La salida es lenta
+         y suave; el regreso es casi instantáneo porque al quitarse la
+         clase manda la transición corta de la regla base. Una vez
+         desvanecidos SOLO despiertan al recibir daño, con un mensaje
+         importante del registro o con el botón ojo (ver wakeUI), y
+         con la vida baja (≤30%) no se desvanecen nunca. El mando, los
+         botones de acción y el botón ojo NO participan: siempre
+         visibles. */
       .hud, .log{ transition:opacity .15s ease; }
       body.ui-idle .hud, body.ui-idle .log{ opacity:.13; transition:opacity .9s ease; }
       .stat.hp .v{ color:#ff8f93; }
@@ -544,6 +548,7 @@
           <button class="menu-btn" id="menu-new" type="button" hidden>Nueva partida</button>
           <button class="menu-btn" id="menu-how-btn" type="button">Cómo se juega</button>
           <button class="menu-btn" id="menu-fs" type="button">Pantalla completa</button>
+          <button class="menu-btn btn-refresh" type="button">🔄 Actualizar</button>
           <div class="menu-howto" id="menu-howto" hidden>
             <p><b>Cómo se juega.</b> Cada piso se genera al azar: explora con la luz de tu antorcha,
             abre cofres, recoge espadas y escudos, y busca las <b>escaleras</b> para bajar.
@@ -568,6 +573,7 @@
           <button class="big-btn" id="pause-resume" type="button">Continuar</button>
           <button class="menu-btn" id="pause-restart" type="button">Reiniciar partida</button>
           <button class="menu-btn" id="pause-menu" type="button">Menú principal</button>
+          <button class="menu-btn btn-refresh" type="button">🔄 Actualizar</button>
           <p class="game-version" aria-label="Versión del juego"></p>
         </div>
       </div>
@@ -576,7 +582,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.6';
+    var GAME_VERSION = 'v2.8';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -919,6 +925,7 @@
       document.getElementById('shop').hidden = true;
       document.getElementById('pause').hidden = true;
       document.getElementById('menu').hidden = true;
+      wakeUI(); // partida nueva: la interfaz arranca visible (v2.7)
       genFloor();
       logClear();
       log('Te adentras en la mazmorra. Piso 1: huele a humedad y a peligro.', 'good');
@@ -1033,7 +1040,7 @@
           atk: Math.round(BOSS.atk * bs), def: BOSS.def, xp: Math.round(BOSS.xp * bs),
           goldMin: BOSS.gold[0], goldMax: BOSS.gold[1], boss: true, elite: false, f: false, spotted: false, flash: 0
         });
-        log('Un rugido recorre el piso ' + S.floor + ': el Señor de la Mazmorra guarda las escaleras.', 'bad');
+        log('Un rugido recorre el piso ' + S.floor + ': el Señor de la Mazmorra guarda las escaleras.', 'bad', true);
       }
       pruneEnemies();
       computeVis();
@@ -1094,7 +1101,7 @@
         if ((!e.elite && !e.boss) || e.spotted) continue;
         if (S.vis[e.y] && S.vis[e.y][e.x]){
           e.spotted = true;
-          log((e.boss ? '¡El jefe del piso! ' : '¡Élite a la vista! ') + e.name + ': ' + e.hp + ' PV, ataque ' + e.atk + '. Cuidado.', 'bad');
+          log((e.boss ? '¡El jefe del piso! ' : '¡Élite a la vista! ') + e.name + ': ' + e.hp + ' PV, ataque ' + e.atk + '. Cuidado.', 'bad', true);
         }
       }
     }
@@ -1173,7 +1180,7 @@
         sfx.level();
         log('¡Subes al nivel ' + p.lv + '! Vida máxima +4 (' + p.maxhp + '), ataque +1 (' + p.atk + ')' +
             (defGain ? ', defensa +1 (' + p.def + ')' : '') +
-            (healed > 0 ? ' y recuperas ' + healed + ' PV.' : '.'), 'loot');
+            (healed > 0 ? ' y recuperas ' + healed + ' PV.' : '.'), 'loot', true);
       }
     }
 
@@ -1190,10 +1197,17 @@
           if (dist === 1){
             if (!moved){
               var d = dmgRoll(e.atk, p.def);
+              var hpBefore = p.hp;
               p.hp -= d;
+              wakeUI(); // recibir daño despierta la interfaz (v2.7)
               addFloat(p.x, p.y, '-' + d, '#ff8f93');
               sfx.hurt();
               log(artEl(e) + e.name + ' te golpea por ' + d + ' de daño.', 'bad');
+              // Aviso de vida baja: solo al cruzar el umbral del 30%
+              // (no en cada golpe posterior), y es mensaje importante.
+              if (p.hp > 0 && hpBefore > p.maxhp * 0.3 && p.hp <= p.maxhp * 0.3){
+                log('¡Vida baja! Te quedan ' + p.hp + ' PV de ' + p.maxhp + ': bebe una poción o busca curación.', 'bad', true);
+              }
             }
             break;
           }
@@ -1283,6 +1297,7 @@
       if (!shopOpen) return;
       shopOpen = false;
       document.getElementById('shop').hidden = true;
+      wakeUI(); // piso nuevo: el contador del desvanecimiento arranca de cero
       genFloor();
       log('Bajas al piso ' + S.floor + '. Los monstruos aquí son más duros.', S.floor % 5 === 0 ? 'bad' : '');
       updateHUD(); draw();
@@ -1330,6 +1345,7 @@
 
     function gameOver(){
       S.over = true;
+      wakeUI(); // la muerte despierta la interfaz (v2.7)
       sfx.die();
       document.getElementById('fs-gold').textContent = S.player.gold;
       document.getElementById('fs-floor').textContent = S.floor;
@@ -1346,29 +1362,45 @@
       draw();
     }
 
-    /* ---------- Desvanecimiento del HUD y el registro (v2.6) ----------
-       Si pasan ~3,5 s sin actividad —sin cambios en vida/oro/nivel/
-       turno (updateHUD), sin mensajes nuevos en el registro (log) y
-       sin toques ni teclas (los oyentes globales)—, el HUD y el
-       registro se desvanecen a ~13% (clase ui-idle en el body). En
-       cuanto algo cambia o el jugador toca algo, noteActivity() quita
-       la clase al instante y reinicia el contador. Fuera de partida
-       (menú, pausa, tienda, muerte) no hay desvanecimiento: playing()
-       es falso y el vigilante mantiene la clase quitada. */
-    var lastActivity = Date.now();
-    function noteActivity(){
-      lastActivity = Date.now();
+    /* ---------- Desvanecimiento del HUD y el registro (v2.7) ----------
+       Si pasan ~3,5 s sin un motivo para mirar, el HUD y el registro
+       se desvanecen a ~13% (clase ui-idle en el body). A diferencia de
+       la v2.6, NO despiertan con cualquier toque, tecla, movimiento o
+       mensaje normal del registro: una vez desvanecidos, SOLO vuelven
+       a su opacidad normal (wakeUI: quita la clase al instante y
+       reinicia el contador) cuando
+         1) el jugador RECIBE DAÑO (en enemiesAct),
+         2) aparece un mensaje IMPORTANTE en el registro (log con el
+            tercer argumento en true: subida de nivel, aviso de élite
+            o de jefe, aviso de vida baja, muerte), o
+         3) se usa el botón 👁.
+       Al entrar en partida (nueva partida, bajar de piso, salir de
+       la pausa o del menú) el contador también arranca de cero, para
+       que la interfaz no se desvanezca nada más volver al tablero.
+       Seguridad: con la vida baja (30% o menos de la vida máxima) la
+       interfaz NO se desvanece nunca, para que la vida esté siempre
+       visible en el peligro. Fuera de partida (menú, pausa, tienda,
+       muerte) tampoco hay desvanecimiento: playing() es falso y el
+       vigilante mantiene la clase quitada. */
+    var lastWake = Date.now();
+    function wakeUI(){
+      lastWake = Date.now();
       document.body.classList.remove('ui-idle');
     }
+    function lowHP(){
+      return !!(S && S.player && S.player.maxhp > 0 && S.player.hp <= S.player.maxhp * 0.3);
+    }
     setInterval(function(){
-      var idle = playing() && (Date.now() - lastActivity >= 3500);
+      var idle = playing() && !lowHP() && (Date.now() - lastWake >= 3500);
       document.body.classList.toggle('ui-idle', idle);
     }, 400);
 
     /* ---------- Registro de mensajes ---------- */
     var logEl = document.getElementById('log-list');
-    function log(msg, cls){
-      noteActivity(); // mensaje nuevo: el registro vuelve a verse
+    function log(msg, cls, important){
+      // Solo los mensajes importantes despiertan la interfaz (v2.7);
+      // los normales (oro, cofres, golpes…) no la tocan.
+      if (important) wakeUI();
       var li = document.createElement('li');
       li.textContent = msg;
       if (cls) li.className = cls;
@@ -1379,7 +1411,8 @@
 
     /* ---------- HUD ---------- */
     function updateHUD(){
-      noteActivity(); // cualquier cambio de estadísticas cuenta como actividad
+      // Sin despertar la interfaz (v2.7): que cambien las estadísticas
+      // al moverse o recoger oro no es motivo para que vuelva el HUD.
       var p = S.player;
       document.getElementById('hud-hp').textContent = Math.max(0, p.hp) + ' / ' + p.maxhp;
       document.getElementById('hud-hpbar').style.width = Math.max(0, (p.hp / p.maxhp) * 100) + '%';
@@ -1889,6 +1922,7 @@
     function continueFromMenu(){
       menuOpen = false;
       document.getElementById('menu').hidden = true;
+      wakeUI(); // al volver al tablero, el contador arranca de cero
       updateHUD(); draw();
     }
     function openPause(){
@@ -1901,6 +1935,7 @@
     function closePause(){
       paused = false;
       document.getElementById('pause').hidden = true;
+      wakeUI(); // al continuar, el contador arranca de cero
     }
     /* ---------- Confirmación en dos toques para perder la partida ----------
        «Nueva partida» (menú principal) y «Reiniciar partida» (pausa)
@@ -1950,6 +1985,7 @@
        paneles (menú, pausa, tienda, muerte) quedan fuera del cambio. */
     var btnEye = document.getElementById('btn-eye');
     btnEye.addEventListener('click', function(){
+      wakeUI(); // usar el botón ojo despierta la interfaz (v2.7)
       var hidden = document.body.classList.toggle('ui-hidden');
       btnEye.setAttribute('aria-pressed', hidden ? 'true' : 'false');
       btnEye.setAttribute('aria-label', hidden ? 'Mostrar interfaz' : 'Ocultar interfaz');
@@ -1957,6 +1993,19 @@
     document.getElementById('pause-resume').addEventListener('click', closePause);
     armable(document.getElementById('pause-restart'), function(){ closePause(); newGame(); });
     document.getElementById('pause-menu').addEventListener('click', function(){ closePause(); showMenu(); });
+    /* Botón «🔄 Actualizar» (menú principal y menú de pausa): recarga
+       la página saltándose la copia guardada del navegador, para
+       cargar siempre la última versión publicada sin borrar caché ni
+       cerrar y reabrir a mano. Navega a la misma dirección con un
+       parámetro de versión nuevo (la marca de tiempo) y con
+       location.replace, así la copia vieja no queda en el historial. */
+    function refreshGame(){
+      var url = window.location.pathname + '?v=' + Date.now();
+      window.location.replace(url);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.btn-refresh'), function(btn){
+      btn.addEventListener('click', refreshGame);
+    });
     document.getElementById('btn-new').addEventListener('click', function(){ newGame(); });
     document.getElementById('btn-potion').addEventListener('click', drinkPotion);
     document.getElementById('btn-wait').addEventListener('click', waitTurn);
@@ -1971,8 +2020,8 @@
     /* La música solo arranca tras la primera interacción del jugador
        (política de autoplay): cualquier toque o tecla la despierta si
        el sonido está activado; start() es idempotente. */
-    window.addEventListener('pointerdown', function(){ Music.start(); noteActivity(); });
-    window.addEventListener('keydown', function(){ Music.start(); noteActivity(); });
+    window.addEventListener('pointerdown', function(){ Music.start(); });
+    window.addEventListener('keydown', function(){ Music.start(); });
     /* Con la pestaña oculta la música se duerme; al volver, se reanuda. */
     document.addEventListener('visibilitychange', function(){
       Music.setHidden(document.hidden);
