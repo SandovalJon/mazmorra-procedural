@@ -54,6 +54,9 @@
         top:calc(env(safe-area-inset-top, 0px) + 8px);
         left:8px; right:8px;
         display:flex; flex-wrap:nowrap; gap:6px; align-items:stretch;
+        /* La franja deja pasar los toques al tablero; solo los controles
+           reales (el botón de pausa) los reciben. */
+        pointer-events:none;
       }
       .stat{
         background:rgba(26, 21, 38, 0.5);
@@ -79,6 +82,7 @@
         border-radius:12px; cursor:pointer;
         box-shadow:0 4px 0 rgba(10, 7, 20, 0.6);
         user-select:none; -webkit-user-select:none; touch-action:manipulation;
+        pointer-events:auto;
       }
       #btn-pause:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.6); }
       .stat.hp .v{ color:#ff8f93; }
@@ -114,6 +118,8 @@
         background:rgba(20, 16, 30, 0.5);
         backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
         border:1px solid rgba(84, 70, 122, 0.6); border-radius:12px;
+        /* Solo lectura: los toques pasan al tablero que hay debajo. */
+        pointer-events:none;
       }
       .log-meta{
         display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
@@ -135,6 +141,9 @@
         bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 8px);
         display:flex; gap:12px; align-items:flex-end;
         justify-content:space-between;
+        /* La franja deja pasar los toques al tablero; solo los botones
+           del mando y de acciones los reciben. */
+        pointer-events:none;
       }
       .dpad{
         display:grid; grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 54px);
@@ -151,6 +160,7 @@
         box-shadow:0 4px 0 #0a0714, inset 0 1px 0 #ffffff1c;
         user-select:none; -webkit-user-select:none;
         touch-action:manipulation;
+        pointer-events:auto;
       }
       .dpad button{ font-size:1.25rem; line-height:1; }
       .dpad button:active, .actions button:active{ transform:translateY(2px); box-shadow:0 2px 0 #0a0714; }
@@ -203,11 +213,15 @@
       /* ---------- Paneles sobre el tablero (menú, pausa, muerte, tienda) ---------- */
       .overlay{
         position:fixed; inset:0; z-index:50;
-        background:rgba(7, 5, 12, 0.78); backdrop-filter: blur(3px);
+        /* Mismo fondo semitransparente (~50%) con desenfoque que el resto
+           de la interfaz superpuesta; el texto y los botones van en
+           colores plenos para seguir legibles sobre el tablero. */
+        background:rgba(7, 5, 12, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
         display:block; overflow-y:auto;
         text-align:center; padding:16px;
       }
-      #menu{ z-index:80; background:rgba(7, 5, 12, 0.66); }
+      #menu{ z-index:80; }
       #pause{ z-index:70; }
       .shop{ z-index:60; }
       .overlay-inner{
@@ -301,6 +315,20 @@
         .overlay p{ font-size:.94rem; line-height:1.45; }
         .shop-item{ min-height:54px; }
         .shop-item .si-key{ display:none; }
+      }
+
+      /* Pantallas muy angostas en vertical: el HUD se encoge (menos
+         relleno, letra menor, pausa más fina) para no salirse nunca
+         de la pantalla; las estadísticas se reparten el ancho. */
+      @media (max-width:420px){
+        .hud{ left:5px; right:5px; gap:4px; }
+        .stat{ padding:3px 5px 4px; border-radius:10px; }
+        .stat .k{ font-size:.47rem; letter-spacing:.03em; }
+        .stat .v{ font-size:.78rem; }
+        .hpbar{ height:6px; margin-top:3px; }
+        .xpbar{ height:4px; margin-top:3px; }
+        #btn-pause{ width:32px; font-size:.8rem; border-radius:10px; }
+        .log{ top:calc(env(safe-area-inset-top, 0px) + 64px); }
       }
 
       /* Celular en horizontal (poco alto): interfaz más baja y compacta */
@@ -449,6 +477,7 @@
           <h1>Mazmorra Procedural</h1>
           <p>Ninguna partida es igual: salas, pasillos, monstruos y tesoros se generan por algoritmo en cada descenso. Baja tantos pisos como puedas, junta oro y no mueras en el intento.</p>
           <button class="big-btn" id="menu-play" type="button">Jugar</button>
+          <button class="menu-btn" id="menu-new" type="button" hidden>Nueva partida</button>
           <button class="menu-btn" id="menu-how-btn" type="button">Cómo se juega</button>
           <button class="menu-btn" id="menu-fs" type="button">Pantalla completa</button>
           <div class="menu-howto" id="menu-howto" hidden>
@@ -973,14 +1002,20 @@
 
     /* ---------- Dibujo ---------- */
     var tile = 24;
-    /* Cámara a pantalla completa: el canvas llena todo el viewport en
-       cualquier dispositivo (celular vertical u horizontal y PC) y la
-       ventana de casillas es la que quepa según la orientación y el
-       tamaño: en vertical ~11 de ancho; en horizontal, más ancha que
-       alta. La vista siempre va centrada en el jugador y la ventana se
-       centra en la pantalla con márgenes oscuros si sobra espacio. */
+    /* El canvas llena todo el viewport en cualquier dispositivo.
+       Dos modos de vista:
+       - Mapa completo: si el mapa entero (40×28) cabe con casillas de
+         tamaño razonable (≥24 px), se muestra completo y sin cámara
+         (pantallas grandes, típico en PC).
+       - Cámara por ventana: cuando el mapa no cabe (celular y pantallas
+         chicas), la ventana es la que quepa según la orientación y el
+         tamaño —en vertical ~11 de ancho; en horizontal, más ancha que
+         alta— y va centrada en el jugador, siguiéndolo al moverse.
+       En ambos modos la vista se centra en la pantalla con márgenes
+       oscuros si sobra espacio. */
     var viewW = W, viewH = H, camX = 0, camY = 0;
     var offX = 0, offY = 0, viewPxW = 0, viewPxH = 0;
+    var fullMap = false; // true cuando se ve el mapa entero, sin cámara
     function updateCam(){
       if (!S || !S.player){ camX = 0; camY = 0; return; }
       camX = Math.max(0, Math.min(W - viewW, S.player.x - (viewW >> 1)));
@@ -989,13 +1024,23 @@
     function fitCanvas(){
       var vw = window.innerWidth, vh = window.innerHeight;
       viewPxW = vw; viewPxH = vh;
-      var t;
-      if (vw <= vh) t = Math.floor(vw / 11);  // vertical: ~11 casillas de ancho
-      else t = Math.floor(vh / 11);           // horizontal: ~11 de alto y ventana más ancha que alta
-      t = Math.max(20, Math.min(64, t));
-      viewW = Math.max(5, Math.min(W, Math.floor(vw / t)));
-      viewH = Math.max(5, Math.min(H, Math.floor(vh / t)));
-      tile = Math.min(vw / viewW, vh / viewH);
+      var fullTile = Math.min(vw / W, vh / H);
+      if (fullTile >= 24){
+        // El mapa entero cabe con casillas razonables: vista completa
+        fullMap = true;
+        viewW = W; viewH = H;
+        tile = Math.min(fullTile, 64);
+      } else {
+        // No cabe: cámara por ventana centrada en el jugador
+        fullMap = false;
+        var t;
+        if (vw <= vh) t = Math.floor(vw / 11);  // vertical: ~11 casillas de ancho
+        else t = Math.floor(vh / 11);           // horizontal: ~11 de alto y ventana más ancha que alta
+        t = Math.max(20, Math.min(64, t));
+        viewW = Math.max(5, Math.min(W, Math.floor(vw / t)));
+        viewH = Math.max(5, Math.min(H, Math.floor(vh / t)));
+        tile = Math.min(vw / viewW, vh / viewH);
+      }
       offX = (vw - viewW * tile) / 2;
       offY = (vh - viewH * tile) / 2;
       var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1327,14 +1372,29 @@
     function hideOverlay(){ document.getElementById('overlay').hidden = true; }
 
     /* ---------- Menú principal y menú de pausa ---------- */
+    // Hay partida en curso si ya se descendió y el héroe sigue vivo:
+    // el menú entonces ofrece «Continuar» (seguirla tal cual) y
+    // «Nueva partida» como opción separada, sin descartar nada.
+    function gameInProgress(){ return !!S && S.started && !S.over; }
+    function refreshMenu(){
+      var inGame = gameInProgress();
+      document.getElementById('menu-play').textContent = inGame ? 'Continuar' : 'Jugar';
+      document.getElementById('menu-new').hidden = !inGame;
+    }
     function showMenu(){
       menuOpen = true;
+      refreshMenu();
       document.getElementById('menu').hidden = false;
     }
     function startFromMenu(){
       menuOpen = false;
       document.getElementById('menu').hidden = true;
       newGame();
+    }
+    function continueFromMenu(){
+      menuOpen = false;
+      document.getElementById('menu').hidden = true;
+      updateHUD(); draw();
     }
     function openPause(){
       // Con la tienda abierta o en el menú principal la pausa no se abre
@@ -1347,7 +1407,10 @@
       document.getElementById('pause').hidden = true;
     }
     document.getElementById('ov-btn').addEventListener('click', function(){ newGame(); });
-    document.getElementById('menu-play').addEventListener('click', startFromMenu);
+    document.getElementById('menu-play').addEventListener('click', function(){
+      if (gameInProgress()) continueFromMenu(); else startFromMenu();
+    });
+    document.getElementById('menu-new').addEventListener('click', startFromMenu);
     document.getElementById('menu-how-btn').addEventListener('click', function(){
       var h = document.getElementById('menu-howto');
       h.hidden = !h.hidden;
@@ -1421,9 +1484,13 @@
         else if (k === 'Enter' || k === ' ' || k === 'Escape'){ closeShop(); ev.preventDefault(); }
         return;
       }
-      // En el menú principal: Enter empieza la partida
+      // En el menú principal: Enter continúa la partida en curso o
+      // empieza una nueva si no hay ninguna
       if (menuOpen){
-        if (k === 'Enter'){ startFromMenu(); ev.preventDefault(); }
+        if (k === 'Enter'){
+          if (gameInProgress()) continueFromMenu(); else startFromMenu();
+          ev.preventDefault();
+        }
         return;
       }
       // Pausa con Esc o P durante la partida
@@ -1464,6 +1531,7 @@
     document.getElementById('seed-label').textContent = '#······';
     log('La antorcha crepita sobre la piedra húmeda. Cuando estés listo, desciende.', '');
     updateHUD(); draw();
+    refreshMenu();
     </script>
   </body>
 </html>
