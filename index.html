@@ -35,38 +35,52 @@
       *{ box-sizing:border-box; }
       html,body{ margin:0; padding:0; }
       body{
-        background:
-          radial-gradient(1200px 600px at 50% -10%, #241a3d 0%, transparent 60%),
-          var(--bg);
+        background:var(--bg);
         color:var(--ink);
         font-family:"Spectral", Georgia, serif;
-        min-height:100vh;
-        padding:14px 14px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        height:100vh; height:100dvh;
+        overflow:hidden;
+        overscroll-behavior:none;
         -webkit-tap-highlight-color: transparent;
       }
-      .wrap{ max-width:880px; margin:0 auto; }
-      /* En PC el contenedor de juego es transparente (display:contents);
-         en celular se vuelve la columna de 100dvh que reparte el alto */
-      .game-col{ display:contents; }
+      /* El tablero ocupa TODA la pantalla; HUD, registro y controles van
+         superpuestos encima con fondos semitransparentes (~50%), sin
+         robarle espacio al tablero. */
+      .stage{ position:fixed; inset:0; z-index:0; background:#07050c; }
 
-      /* ---------- HUD ---------- */
+      /* ---------- HUD (superpuesto arriba, semitransparente) ---------- */
       .hud{
-        display:flex; flex-wrap:wrap; gap:8px; align-items:stretch;
-        margin-bottom:10px;
+        position:fixed; z-index:20;
+        top:calc(env(safe-area-inset-top, 0px) + 8px);
+        left:8px; right:8px;
+        display:flex; flex-wrap:nowrap; gap:6px; align-items:stretch;
       }
       .stat{
-        background:linear-gradient(180deg, var(--panel), var(--bg2));
-        border:1px solid var(--panel-edge);
-        border-radius:var(--radius);
-        padding:7px 12px 8px;
-        min-width:86px;
-        flex:1 1 auto;
+        background:rgba(26, 21, 38, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
+        border:1px solid rgba(84, 70, 122, 0.6);
+        border-radius:12px;
+        padding:5px 9px 6px;
+        min-width:0;
+        flex:1 1 0;
       }
       .stat .k{
-        font-family:"Cinzel", serif; font-size:.62rem; letter-spacing:.14em;
-        text-transform:uppercase; color:var(--ink-dim); display:block;
+        font-family:"Cinzel", serif; font-size:.56rem; letter-spacing:.1em;
+        text-transform:uppercase; color:var(--ink-dim); display:block; white-space:nowrap;
       }
-      .stat .v{ font-size:1.18rem; font-weight:600; line-height:1.15; white-space:nowrap; }
+      .stat .v{ font-size:1.05rem; font-weight:600; line-height:1.15; white-space:nowrap; }
+      #btn-pause{
+        flex:0 0 auto; width:46px;
+        font-family:"Cinzel", serif; font-weight:700; font-size:.95rem;
+        color:var(--amber);
+        background:rgba(38, 29, 63, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
+        border:1px solid rgba(84, 70, 122, 0.6);
+        border-radius:12px; cursor:pointer;
+        box-shadow:0 4px 0 rgba(10, 7, 20, 0.6);
+        user-select:none; -webkit-user-select:none; touch-action:manipulation;
+      }
+      #btn-pause:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.6); }
       .stat.hp .v{ color:#ff8f93; }
       .stat.gold .v{ color:var(--gold); }
       .stat.floor .v{ color:var(--arcane); }
@@ -82,32 +96,30 @@
       .xpbar{ height:5px; border-radius:99px; background:#00000055; margin-top:5px; overflow:hidden; }
       .xpbar > i{ display:block; height:100%; background:linear-gradient(90deg, var(--arcane), #c3b6ff); transition:width .25s ease; }
 
-      /* ---------- Board ---------- */
-      .board-frame{
-        position:relative;
-        border:1px solid var(--panel-edge);
-        border-radius:18px;
-        padding:8px;
-        background:linear-gradient(180deg, #1d1730, #100c1a);
-        box-shadow:0 18px 50px #00000090, inset 0 1px 0 #ffffff14;
-      }
+      /* ---------- Tablero (pantalla completa) ---------- */
       canvas{
-        display:block; width:100%; height:auto; border-radius:10px;
+        display:block; position:absolute; inset:0; width:100%; height:100%;
         background:#07050c;
         touch-action:none;
       }
-      .seedline{
-        display:flex; justify-content:space-between; align-items:center; gap:10px;
-        padding:8px 4px 2px; color:var(--ink-dim); font-size:.85rem; flex-wrap:wrap;
-      }
-      .seedline code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.85rem; }
 
-      /* ---------- Log ---------- */
+      /* ---------- Registro (superpuesto en una esquina, semitransparente) ---------- */
       .log{
-        margin:12px 0 0; padding:10px 14px;
-        background:var(--panel); border:1px solid var(--panel-edge); border-radius:var(--radius);
-        min-height:86px;
+        position:fixed; z-index:20;
+        top:calc(env(safe-area-inset-top, 0px) + 76px);
+        left:8px;
+        width:min(350px, 64vw);
+        max-height:106px; overflow-y:auto; overflow-x:hidden;
+        padding:8px 12px;
+        background:rgba(20, 16, 30, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
+        border:1px solid rgba(84, 70, 122, 0.6); border-radius:12px;
       }
+      .log-meta{
+        display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+        margin-top:4px; color:var(--ink-dim); font-size:.78rem;
+      }
+      .log-meta code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
       .log ul{ list-style:none; margin:0; padding:0; }
       .log li{ padding:2px 0; font-size:.98rem; color:var(--ink-dim); }
       .log li:first-child{ color:var(--ink); }
@@ -116,18 +128,22 @@
       .log li.loot{ color:var(--gold); }
       .log li:first-child.good{ color:var(--venom); }
 
-      /* ---------- Controls ---------- */
+      /* ---------- Controles (superpuestos abajo, semitransparentes) ---------- */
       .controls{
-        display:flex; gap:14px; margin-top:14px; align-items:flex-start;
-        justify-content:space-between; flex-wrap:wrap;
+        position:fixed; z-index:20;
+        left:8px; right:8px;
+        bottom:calc(max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)) + 8px);
+        display:flex; gap:12px; align-items:flex-end;
+        justify-content:space-between;
       }
       .dpad{
-        display:grid; grid-template-columns:repeat(3, 56px); grid-template-rows:repeat(3, 56px);
+        display:grid; grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 54px);
         gap:6px; flex:0 0 auto;
       }
       .dpad button, .actions button{
         font-family:"Cinzel", serif; font-weight:700;
-        background:linear-gradient(180deg, #2b2145, #1c1530);
+        background:rgba(38, 29, 63, 0.5);
+        backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
         color:var(--ink);
         border:1px solid var(--panel-edge);
         border-radius:12px;
@@ -141,36 +157,61 @@
       .dpad .up{ grid-area:1/2; } .dpad .left{ grid-area:2/1; }
       .dpad .wait{ grid-area:2/2; font-size:.95rem; color:var(--amber); }
       .dpad .right{ grid-area:2/3; } .dpad .down{ grid-area:3/2; }
-      .actions{ display:flex; flex-direction:column; gap:8px; flex:1 1 200px; max-width:340px; }
-      .actions button{
-        min-height:52px; padding:10px 14px; font-size:.95rem; letter-spacing:.04em;
-        display:flex; justify-content:space-between; align-items:center; gap:10px;
+      .actions{
+        display:grid; grid-template-columns:1fr 1fr; gap:7px;
+        width:min(320px, 48vw);
       }
+      .actions button{
+        min-height:52px; padding:7px 8px; font-size:.92rem; letter-spacing:.03em;
+        display:flex; flex-direction:column; justify-content:center; align-items:center; gap:2px;
+        text-align:center;
+      }
+      .actions button span{ min-width:0; }
       .actions button .hint{ font-family:"Spectral", serif; font-weight:400; color:var(--ink-dim); font-size:.85rem; letter-spacing:0; }
       .actions button:disabled{ opacity:.45; cursor:not-allowed; }
       .btn-potion{ border-color:#3f5a3a !important; }
       .btn-new{ border-color:#5a3a3f !important; }
 
-      .howto{
-        margin-top:16px; color:var(--ink-dim); font-size:.92rem; line-height:1.55;
-        border-top:1px solid var(--panel-edge); padding-top:12px;
+      /* ---------- Botones de menú e instrucciones dentro del menú ---------- */
+      .menu-btn{
+        min-height:50px; min-width:min(280px, 82vw); padding:10px 26px;
+        font-family:"Cinzel", serif; font-weight:700; font-size:.98rem; letter-spacing:.04em;
+        color:var(--ink);
+        background:rgba(38, 29, 63, 0.55);
+        border:1px solid var(--panel-edge); border-radius:12px; cursor:pointer;
+        box-shadow:0 4px 0 rgba(10, 7, 20, 0.7);
+        touch-action:manipulation; user-select:none; -webkit-user-select:none;
       }
-      .howto b{ color:var(--ink); }
-      .howto kbd{
+      .menu-btn:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.7); }
+      .overlay .big-btn{ min-width:min(280px, 82vw); }
+      .menu-howto{
+        max-width:56ch; text-align:left;
+        color:var(--ink-dim); font-size:.94rem; line-height:1.55;
+        background:rgba(20, 16, 30, 0.55);
+        border:1px solid rgba(84, 70, 122, 0.6); border-radius:12px;
+        padding:12px 16px;
+      }
+      .menu-howto[hidden]{ display:none; }
+      .menu-howto p{ margin:0; max-width:none; text-align:left; font-size:.94rem; color:var(--ink-dim); }
+      .menu-howto b{ color:var(--ink); }
+      .menu-howto kbd{
         font-family:ui-monospace, Menlo, monospace; font-size:.8rem;
         background:#00000066; border:1px solid var(--panel-edge); border-bottom-width:2px;
         border-radius:6px; padding:1px 6px; color:var(--amber);
       }
 
-      /* ---------- Overlay (start / death / victory of floor) ---------- */
+      /* ---------- Paneles sobre el tablero (menú, pausa, muerte, tienda) ---------- */
       .overlay{
-        position:absolute; inset:8px; border-radius:10px;
-        background:#07050cd8; backdrop-filter: blur(3px);
-        display:flex; overflow-y:auto;
-        text-align:center; padding:18px;
+        position:fixed; inset:0; z-index:50;
+        background:rgba(7, 5, 12, 0.78); backdrop-filter: blur(3px);
+        display:block; overflow-y:auto;
+        text-align:center; padding:16px;
       }
+      #menu{ z-index:80; background:rgba(7, 5, 12, 0.66); }
+      #pause{ z-index:70; }
+      .shop{ z-index:60; }
       .overlay-inner{
-        margin:auto; display:flex; flex-direction:column;
+        min-height:100%; margin:0 auto; display:flex; flex-direction:column;
         align-items:center; justify-content:center; gap:10px; width:100%;
       }
       .overlay[hidden]{ display:none; }
@@ -233,174 +274,58 @@
       .shop-item:disabled .si-price{ color:var(--ink-dim); }
       .shop .big-btn{ margin-top:4px; }
 
+      /* ---------- Ajustes por tamaño y orientación ----------
+         El tablero siempre llena el viewport; aquí solo se afina el
+         tamaño de la interfaz superpuesta. */
+      @media (min-width:701px){
+        .stat{ padding:7px 12px 8px; }
+        .stat .k{ font-size:.62rem; letter-spacing:.14em; }
+        .stat .v{ font-size:1.18rem; }
+        .log{ top:calc(env(safe-area-inset-top, 0px) + 90px); }
+        .dpad{ grid-template-columns:repeat(3, 58px); grid-template-rows:repeat(3, 58px); }
+        .actions{ width:330px; }
+        .actions button{ min-height:54px; font-size:.95rem; }
+      }
+
       @media (max-width:700px){
-        /* Vista de celular: la columna de juego (HUD + tablero + registro +
-           mando) ocupa exactamente el alto visible (100dvh) para que todo
-           se vea de una vez, sin subir ni bajar. La cámara (en el JS)
-           muestra una ventana de 11×11 centrada en el jugador y el canvas
-           se limita también por alto, no solo por ancho. */
-        body{ padding:8px 8px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
-        .game-col{
-          display:flex; flex-direction:column;
-          height:calc(100vh - 8px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-          height:calc(100dvh - 8px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-        }
-        /* HUD compacto: dos filas de tres datos */
-        .hud{ flex:0 0 auto; gap:6px; margin-bottom:6px; }
-        .stat{ min-width:0; flex:1 1 30%; padding:4px 8px 5px; border-radius:10px; }
-        .stat .k{ font-size:.54rem; letter-spacing:.09em; }
-        .stat .v{ font-size:.98rem; }
-        .hpbar{ height:5px; margin-top:3px; }
-        .xpbar{ height:4px; margin-top:3px; }
-        /* El tablero se queda con todo el alto que sobra en la columna;
-           el canvas se centra dentro del marco */
-        .board-frame{
-          flex:1 1 auto; min-height:0;
-          display:flex; flex-direction:column;
-          padding:6px; border-radius:14px;
-        }
-        canvas{ margin:auto; }
-        .seedline{ flex:0 0 auto; font-size:.78rem; padding:4px 2px 0; }
-        /* Registro acotado a 3 líneas fijas: lo más nuevo arriba; si una
-           entrada ocupa más líneas, el registro se desplaza por dentro
-           en vez de recortarla */
-        .log{
-          flex:0 0 auto; margin-top:8px; padding:7px 12px;
-          height:74px; min-height:0; overflow-y:auto; overflow-x:hidden; border-radius:10px;
-        }
-        .log li{ font-size:.9rem; line-height:1.35; padding:1px 0; }
-        /* Mando y acciones en una sola fila, justo bajo el tablero */
-        .controls{
-          flex:0 0 auto; display:flex; flex-wrap:nowrap;
-          gap:10px; margin-top:10px; align-items:stretch; justify-content:space-between;
-        }
-        .dpad{ grid-template-columns:repeat(3, 54px); grid-template-rows:repeat(3, 54px); gap:5px; }
-        .dpad button{ font-size:1.3rem; }
-        /* Acciones en rejilla 2×2 junto al mando (antes: una columna de 4
-           botones que se repartían el alto del mando con min-height:0 y
-           la etiqueta + pista lado a lado no cabían). Cada botón guarda
-           un tamaño mínimo legible; etiqueta y pista van apiladas y
-           centradas, y el texto se lee completo. */
-        .actions{
-          flex:1 1 auto; max-width:none; width:auto; min-width:0;
-          display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:6px;
-        }
-        .actions button{
-          min-height:56px; min-width:0; padding:6px 4px; font-size:.84rem; line-height:1.15;
-          flex-direction:column; justify-content:center; align-items:center; gap:2px;
-          text-align:center; white-space:normal;
-        }
-        .actions button span{ min-width:0; }
-        .actions button .hint{ font-size:.72rem; line-height:1.2; }
-        .howto{ margin-top:14px; }
-        /* Overlay compacto: título, texto y botón caben dentro del tablero
-           sin cortarse ni necesitar scroll interno en pantallas de celular */
+        .stat{ padding:4px 7px 5px; }
+        .stat .v{ font-size:.95rem; }
+        #btn-pause{ width:40px; }
+        .log{ max-height:88px; }
+        .log li{ font-size:.88rem; }
+        .dpad{ grid-template-columns:repeat(3, 50px); grid-template-rows:repeat(3, 50px); gap:5px; }
+        .actions button{ min-height:48px; font-size:.82rem; }
+        .actions button .hint{ font-size:.7rem; }
         .overlay{ padding:10px; }
-        .overlay-inner{ gap:6px; }
-        .overlay h1{ font-size:1.35rem; }
-        .overlay p{ font-size:.9rem; line-height:1.4; }
-        .overlay .sub{ font-size:.82rem; }
-        .overlay .big-btn{ min-height:48px; margin-top:4px; padding:10px 24px; font-size:1rem; }
-        /* La tienda tiene 5 compras: en el cel cubre casi toda la pantalla
-           para que los botones queden grandes; si aun así el contenido
-           supera el alto, se desplaza por dentro (regla siguiente) */
-        .shop{
-          position:fixed; inset:10px; z-index:60;
-          border:1px solid var(--panel-edge); border-radius:16px;
-          padding:14px 14px max(14px, env(safe-area-inset-bottom, 0px));
-        }
-        /* La tienda se desplaza por dentro si el contenido supera el
-           alto: el interior mide al menos el panel completo y centra su
-           contenido, así el inicio nunca queda recortado ni inalcanzable */
-        .shop{ display:block; overflow-y:auto; }
-        .shop-inner{ min-height:100%; margin:0 auto; justify-content:center; }
+        .overlay h1{ font-size:1.5rem; }
+        .overlay p{ font-size:.94rem; line-height:1.45; }
         .shop-item{ min-height:54px; }
         .shop-item .si-key{ display:none; }
       }
 
-      /* ---------- Celular en horizontal ----------
-         Con poco alto (≤560px) el juego pasa a dos columnas: el tablero a
-         la izquierda ocupando todo el alto, y a la derecha una columna con
-         el HUD compacto, el registro corto y el mando con las acciones.
-         Todo cabe en una sola pantalla, sin desplazarse. La cámara (en el
-         JS) muestra una ventana ancha de 15×9 casillas. */
+      /* Celular en horizontal (poco alto): interfaz más baja y compacta */
       @media (orientation: landscape) and (max-height: 560px){
-        body{ padding:6px 6px max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
-        .wrap{ max-width:none; }
-        .game-col{
-          display:grid;
-          grid-template-columns:minmax(0, 1fr) 318px;
-          grid-template-rows:auto auto minmax(0, 1fr);
-          column-gap:10px; row-gap:8px;
-          height:calc(100vh - 6px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-          height:calc(100dvh - 6px - max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
-        }
-        /* Tablero a la izquierda, todo el alto */
-        .board-frame{
-          grid-column:1; grid-row:1 / -1;
-          display:flex; flex-direction:column;
-          padding:6px; border-radius:14px; min-height:0;
-        }
-        canvas{ margin:auto; }
-        .seedline{ flex:0 0 auto; font-size:.75rem; padding:3px 2px 0; }
-        /* HUD compacto en la columna derecha: 3 datos por fila */
-        .hud{
-          grid-column:2; grid-row:1;
-          display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin:0;
-        }
-        .stat{ min-width:0; padding:3px 7px 4px; border-radius:10px; }
+        .stat{ padding:3px 7px 4px; }
         .stat .k{ font-size:.48rem; letter-spacing:.05em; }
-        .stat .v{ font-size:.92rem; }
-        .hpbar{ height:5px; margin-top:3px; }
-        .xpbar{ height:4px; margin-top:3px; }
-        /* Registro corto bajo el HUD; con scroll interno si una entrada
-           ocupa más líneas, para que nada quede recortado */
+        .stat .v{ font-size:.9rem; }
+        #btn-pause{ width:38px; }
         .log{
-          grid-column:2; grid-row:2;
-          margin:0; padding:6px 10px; height:62px; min-height:0;
-          overflow-y:auto; overflow-x:hidden; border-radius:10px;
+          top:calc(env(safe-area-inset-top, 0px) + 58px);
+          width:min(300px, 44vw); max-height:64px;
         }
-        .log li{ font-size:.84rem; line-height:1.3; padding:1px 0; }
-        /* Mando y acciones al pie de la columna derecha */
-        .controls{
-          grid-column:2; grid-row:3;
-          margin:0; display:flex; flex-wrap:nowrap; gap:8px;
-          align-items:stretch; justify-content:space-between; min-height:0;
-        }
-        .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; align-self:center; }
+        .log li{ font-size:.82rem; line-height:1.3; }
+        .log-meta{ font-size:.7rem; }
+        .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; }
         .dpad button{ font-size:1.15rem; }
-        /* Acciones en rejilla 2×2 junto al mando (antes: una columna de 4
-           botones con flex:1 y min-height:0 que se aplastaban contra el
-           alto sobrante y recortaban el texto). Cada botón guarda un
-           tamaño mínimo legible, el texto va centrado y puede saltar de
-           línea dentro del botón sin salirse de la columna. */
-        .actions{
-          flex:1 1 auto; max-width:none; min-width:0;
-          display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:6px;
-        }
-        .actions button{
-          min-height:44px; min-width:0; padding:6px 8px; font-size:.82rem; line-height:1.2;
-          justify-content:center; text-align:center; white-space:normal;
-        }
-        .actions button span{ min-width:0; }
+        .actions{ width:min(260px, 40vw); }
+        .actions button{ min-height:42px; font-size:.8rem; }
         .actions button .hint{ display:none; }
-        .howto{ display:none; }
-        /* Overlay compacto dentro del tablero, como en vertical */
         .overlay{ padding:10px; }
         .overlay-inner{ gap:6px; }
-        .overlay h1{ font-size:1.3rem; }
+        .overlay h1{ font-size:1.35rem; }
         .overlay p{ font-size:.88rem; line-height:1.4; }
-        .overlay .sub{ font-size:.8rem; }
         .overlay .big-btn{ min-height:46px; margin-top:4px; padding:9px 22px; font-size:.98rem; }
-        /* La tienda cubre la pantalla también en horizontal */
-        .shop{
-          position:fixed; inset:8px; z-index:60;
-          border:1px solid var(--panel-edge); border-radius:16px;
-          padding:12px 12px max(12px, env(safe-area-inset-bottom, 0px));
-        }
-        /* Igual que en vertical: scroll interno seguro, sin recortes */
-        .shop{ display:block; overflow-y:auto; }
-        .shop-inner{ min-height:100%; margin:0 auto; justify-content:center; }
+        .menu-btn{ min-height:44px; }
         .shop h1{ font-size:1.4rem; }
         .shop-list{ max-width:520px; }
         .shop-item{ min-height:46px; padding:6px 12px; }
@@ -409,8 +334,9 @@
     </style>
   </head>
   <body>
-    <div class="wrap">
-      <div class="game-col">
+    <div class="stage">
+      <canvas id="game" width="960" height="672" aria-label="Mapa de la mazmorra"></canvas>
+    </div>
 
       <div class="hud" role="status" aria-live="polite">
         <div class="stat hp">
@@ -432,18 +358,17 @@
           <span class="v" id="hud-gold">0</span>
         </div>
         <div class="stat">
-          <span class="k">Ataque · Defensa</span>
+          <span class="k">Atq · Def</span>
           <span class="v" id="hud-ad">5 · 0</span>
         </div>
         <div class="stat">
           <span class="k">Pociones</span>
           <span class="v" id="hud-pot">1</span>
         </div>
+        <button type="button" id="btn-pause" aria-label="Pausa">❚❚</button>
       </div>
 
-      <div class="board-frame">
-        <canvas id="game" width="960" height="672" aria-label="Mapa de la mazmorra"></canvas>
-        <div class="overlay" id="overlay">
+        <div class="overlay" id="overlay" hidden>
           <div class="overlay-inner">
           <h1 id="ov-title">La Mazmorra Procedural</h1>
           <p id="ov-text">Ninguna partida es igual: salas, pasillos, monstruos y tesoros se generan por algoritmo en cada descenso. Baja tantos pisos como puedas, junta oro y no mueras en el intento.</p>
@@ -488,14 +413,12 @@
             <p class="sub">El oro que no gastes sigue sumando a tu puntuación.</p>
           </div>
         </div>
-        <div class="seedline">
-          <span>Semilla de esta mazmorra: <code id="seed-label">—</code></span>
-          <span id="turn-label">Turno 0</span>
-        </div>
-      </div>
-
       <div class="log" aria-live="polite">
         <ul id="log-list"></ul>
+        <div class="log-meta">
+          <span>Semilla: <code id="seed-label">—</code></span>
+          <span id="turn-label">Turno 0</span>
+        </div>
       </div>
 
       <div class="controls">
@@ -521,19 +444,36 @@
           </button>
         </div>
       </div>
-      </div><!-- /.game-col -->
+      <div class="overlay menu" id="menu">
+        <div class="overlay-inner menu-inner">
+          <h1>Mazmorra Procedural</h1>
+          <p>Ninguna partida es igual: salas, pasillos, monstruos y tesoros se generan por algoritmo en cada descenso. Baja tantos pisos como puedas, junta oro y no mueras en el intento.</p>
+          <button class="big-btn" id="menu-play" type="button">Jugar</button>
+          <button class="menu-btn" id="menu-how-btn" type="button">Cómo se juega</button>
+          <button class="menu-btn" id="menu-fs" type="button">Pantalla completa</button>
+          <div class="menu-howto" id="menu-howto" hidden>
+            <p><b>Cómo se juega.</b> Cada piso se genera al azar: explora con la luz de tu antorcha,
+            abre cofres, recoge espadas y escudos, y busca las <b>escaleras</b> para bajar.
+            Entre piso y piso, la <b>tienda del mercader</b> te deja gastar el oro en pociones,
+            curación y mejoras permanentes (los precios suben con la profundidad).
+            Cada 5 pisos te espera un <b>jefe</b>. Las pociones curan el 40% de tu vida máxima.
+            En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
+            <kbd>Espacio</kbd> esperar, <kbd>Esc</kbd> o <kbd>P</kbd> pausa. En el cel también puedes
+            tocar una casilla vecina para ir hacia ella; la vista se centra en tu personaje
+            y lo sigue al moverse.</p>
+          </div>
+          <p class="sub">Muévete con las flechas, WASD o el mando en pantalla. Choca contra un monstruo para atacarlo.</p>
+        </div>
+      </div>
 
-      <p class="howto">
-        <b>Cómo se juega.</b> Cada piso se genera al azar: explora con la luz de tu antorcha,
-        abre cofres, recoge espadas y escudos, y busca las <b>escaleras</b> para bajar.
-        Entre piso y piso, la <b>tienda del mercader</b> te deja gastar el oro en pociones,
-        curación y mejoras permanentes (los precios suben con la profundidad).
-        Cada 5 pisos te espera un <b>jefe</b>. Las pociones curan el 40% de tu vida máxima.
-        En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
-        <kbd>Espacio</kbd> esperar. En el cel también puedes tocar una casilla vecina para ir hacia ella;
-        en pantallas chicas la vista se centra en tu personaje con casillas grandes y lo sigue al moverse.
-      </p>
-    </div>
+      <div class="overlay" id="pause" hidden>
+        <div class="overlay-inner">
+          <h1>Pausa</h1>
+          <button class="big-btn" id="pause-resume" type="button">Continuar</button>
+          <button class="menu-btn" id="pause-restart" type="button">Reiniciar partida</button>
+          <button class="menu-btn" id="pause-menu" type="button">Menú principal</button>
+        </div>
+      </div>
 
     <script>
     "use strict";
@@ -596,6 +536,8 @@
     var S = null; // estado de la partida
     var floats = []; // números flotantes de daño
     var shopOpen = false; // tienda entre pisos abierta: el juego se pausa
+    var paused = false;   // menú de pausa abierto: el juego se congela
+    var menuOpen = true;  // menú principal visible (así abre el juego)
 
     var ENEMIES = [
       { kind:'slime',    name:'Babosa de cueva', hp:6,  atk:3, def:0, xp:8,  gold:[1,6],   minFloor:1 },
@@ -624,7 +566,11 @@
       };
       floats = [];
       shopOpen = false;
+      paused = false;
+      menuOpen = false;
       document.getElementById('shop').hidden = true;
+      document.getElementById('pause').hidden = true;
+      document.getElementById('menu').hidden = true;
       genFloor();
       logClear();
       log('Te adentras en la mazmorra. Piso 1: huele a humedad y a peligro.', 'good');
@@ -772,9 +718,10 @@
     function inBounds(x, y){ return x >= 0 && y >= 0 && x < W && y < H; }
 
     /* ---------- Turnos ---------- */
-    // La partida solo acepta acciones cuando ya se descendió (S.started)
-    // y el jugador sigue vivo: en la pantalla de bienvenida no pasa nada.
-    function playing(){ return !!S && S.started && !S.over && !shopOpen; }
+    // La partida solo acepta acciones cuando ya se descendió (S.started),
+    // el jugador sigue vivo y ningún panel está abierto: ni la tienda,
+    // ni la pausa, ni el menú principal.
+    function playing(){ return !!S && S.started && !S.over && !shopOpen && !paused && !menuOpen; }
     function tryMove(dx, dy){
       if (!playing()) return;
       var p = S.player;
@@ -1026,52 +973,34 @@
 
     /* ---------- Dibujo ---------- */
     var tile = 24;
-    /* Ventana/cámara: en pantallas grandes se ve el mapa completo (40×28).
-       En el celular (≤700px) se muestra una ventana de 11×11 casillas
-       centrada en el jugador, con casillas grandes que llenan el ancho. */
-    var VIEW = 11;
-    var LAND_W = 15, LAND_H = 9; // ventana ancha del celular en horizontal
+    /* Cámara a pantalla completa: el canvas llena todo el viewport en
+       cualquier dispositivo (celular vertical u horizontal y PC) y la
+       ventana de casillas es la que quepa según la orientación y el
+       tamaño: en vertical ~11 de ancho; en horizontal, más ancha que
+       alta. La vista siempre va centrada en el jugador y la ventana se
+       centra en la pantalla con márgenes oscuros si sobra espacio. */
     var viewW = W, viewH = H, camX = 0, camY = 0;
-    function mobileView(){ return window.innerWidth <= 700; }
-    function landView(){
-      return !!(window.matchMedia &&
-        window.matchMedia('(orientation: landscape) and (max-height: 560px)').matches);
-    }
+    var offX = 0, offY = 0, viewPxW = 0, viewPxH = 0;
     function updateCam(){
       if (!S || !S.player){ camX = 0; camY = 0; return; }
       camX = Math.max(0, Math.min(W - viewW, S.player.x - (viewW >> 1)));
       camY = Math.max(0, Math.min(H - viewH, S.player.y - (viewH >> 1)));
     }
     function fitCanvas(){
-      var frame = canvas.parentElement;
-      var mobile = mobileView();
-      var land = landView();
-      var compact = mobile || land;
-      if (land){ viewW = Math.min(W, LAND_W); viewH = Math.min(H, LAND_H); }
-      else if (mobile){ viewW = Math.min(W, VIEW); viewH = Math.min(H, VIEW); }
-      else { viewW = W; viewH = H; }
-      var tileW = Math.floor((frame.clientWidth - (compact ? 12 : 16)) / viewW);
-      var tileH = tileW;
-      if (compact){
-        // En el cel el marco solo tiene el alto que le deja la columna de
-        // 100dvh: la casilla se calcula también contra ese alto (menos la
-        // línea de semilla y el padding vertical del marco)
-        var seed = frame.querySelector('.seedline');
-        var availH = frame.clientHeight - (seed ? seed.offsetHeight : 0) - 12;
-        tileH = Math.floor(availH / viewH);
-      }
-      tile = Math.max(compact ? 10 : 14, Math.min(tileW, tileH));
+      var vw = window.innerWidth, vh = window.innerHeight;
+      viewPxW = vw; viewPxH = vh;
+      var t;
+      if (vw <= vh) t = Math.floor(vw / 11);  // vertical: ~11 casillas de ancho
+      else t = Math.floor(vh / 11);           // horizontal: ~11 de alto y ventana más ancha que alta
+      t = Math.max(20, Math.min(64, t));
+      viewW = Math.max(5, Math.min(W, Math.floor(vw / t)));
+      viewH = Math.max(5, Math.min(H, Math.floor(vh / t)));
+      tile = Math.min(vw / viewW, vh / viewH);
+      offX = (vw - viewW * tile) / 2;
+      offY = (vh - viewH * tile) / 2;
       var dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = viewW * tile * dpr;
-      canvas.height = viewH * tile * dpr;
-      if (compact){
-        canvas.style.width = (viewW * tile) + 'px';
-        canvas.style.height = (viewH * tile) + 'px';
-      } else {
-        canvas.style.width = '';
-        canvas.style.height = '';
-      }
-      canvas.style.aspectRatio = viewW + ' / ' + viewH;
+      canvas.width = Math.round(vw * dpr);
+      canvas.height = Math.round(vh * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       updateCam();
       if (S) draw();
@@ -1095,11 +1024,12 @@
       if (!S) return;
       var p = S.player;
       updateCam();
-      ctx.clearRect(0, 0, viewW * tile, viewH * tile);
+      ctx.fillStyle = '#07050c';
+      ctx.fillRect(0, 0, viewPxW, viewPxH);
       var flicker = 0.92 + Math.random() * 0.08;
       // Todo se dibuja en coordenadas del mapa; la cámara desplaza la vista
       ctx.save();
-      ctx.translate(-camX * tile, -camY * tile);
+      ctx.translate(offX - camX * tile, offY - camY * tile);
 
       for (var y = camY; y < camY + viewH; y++) for (var x = camX; x < camX + viewW; x++){
         if (!S.seen[y][x]) continue;
@@ -1389,16 +1319,43 @@
 
     /* ---------- Animación de la antorcha / flotantes ---------- */
     (function loop(){
-      if (S && !S.over) draw();
+      if (S && !S.over && !paused) draw();
       requestAnimationFrame(loop);
     })();
 
     /* ---------- Controles ---------- */
     function hideOverlay(){ document.getElementById('overlay').hidden = true; }
-    document.getElementById('ov-btn').addEventListener('click', function(){
-      if (!S || S.over || !S.started){ newGame(); }
-      else { hideOverlay(); if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); }
+
+    /* ---------- Menú principal y menú de pausa ---------- */
+    function showMenu(){
+      menuOpen = true;
+      document.getElementById('menu').hidden = false;
+    }
+    function startFromMenu(){
+      menuOpen = false;
+      document.getElementById('menu').hidden = true;
+      newGame();
+    }
+    function openPause(){
+      // Con la tienda abierta o en el menú principal la pausa no se abre
+      if (!S || !S.started || S.over || shopOpen || menuOpen || paused) return;
+      paused = true;
+      document.getElementById('pause').hidden = false;
+    }
+    function closePause(){
+      paused = false;
+      document.getElementById('pause').hidden = true;
+    }
+    document.getElementById('ov-btn').addEventListener('click', function(){ newGame(); });
+    document.getElementById('menu-play').addEventListener('click', startFromMenu);
+    document.getElementById('menu-how-btn').addEventListener('click', function(){
+      var h = document.getElementById('menu-howto');
+      h.hidden = !h.hidden;
     });
+    document.getElementById('btn-pause').addEventListener('click', openPause);
+    document.getElementById('pause-resume').addEventListener('click', closePause);
+    document.getElementById('pause-restart').addEventListener('click', function(){ closePause(); newGame(); });
+    document.getElementById('pause-menu').addEventListener('click', function(){ closePause(); showMenu(); });
     document.getElementById('btn-new').addEventListener('click', function(){ newGame(); });
     document.getElementById('btn-potion').addEventListener('click', drinkPotion);
     document.getElementById('btn-wait').addEventListener('click', waitTurn);
@@ -1411,7 +1368,7 @@
        bloquea la orientación en horizontal. Cualquier rechazo se traga en
        silencio: sin fullscreen el juego igual se adapta a la orientación
        actual con el CSS. Al tocar de nuevo, sale del fullscreen. */
-    document.getElementById('btn-fs').addEventListener('click', function(){
+    function toggleFullscreen(){
       try{
         if (document.fullscreenElement){
           document.exitFullscreen();
@@ -1430,7 +1387,9 @@
         if (req && req.then) req.then(lockLand).catch(function(){});
         else lockLand();
       }catch(e){ /* fullscreen no disponible: el juego sigue igual */ }
-    });
+    }
+    document.getElementById('btn-fs').addEventListener('click', toggleFullscreen);
+    document.getElementById('menu-fs').addEventListener('click', toggleFullscreen);
     document.addEventListener('fullscreenchange', function(){
       document.getElementById('fs-hint').textContent =
         document.fullscreenElement ? 'toca para salir' : 'girar a horizontal';
@@ -1449,16 +1408,29 @@
     document.getElementById('shop-btn').addEventListener('click', closeShop);
 
     document.addEventListener('keydown', function(ev){
-      // Con la tienda abierta: 1–5 compran, Enter/Espacio/Esc sigue bajando
-      if (shopOpen){
-        var sk = ev.key;
-        var shopKeys = { '1':'potion', '2':'heal', '3':'sword', '4':'shield', '5':'maxhp' };
-        if (shopKeys[sk]){ buy(shopKeys[sk]); ev.preventDefault(); }
-        else if (sk === 'Enter' || sk === ' ' || sk === 'Escape'){ closeShop(); ev.preventDefault(); }
+      var k = ev.key;
+      // Con la pausa abierta: Esc o P continúa; ninguna otra tecla actúa
+      if (paused){
+        if (k === 'Escape' || k === 'p' || k === 'P'){ closePause(); ev.preventDefault(); }
         return;
       }
+      // Con la tienda abierta: 1–5 compran, Enter/Espacio/Esc sigue bajando
+      if (shopOpen){
+        var shopKeys = { '1':'potion', '2':'heal', '3':'sword', '4':'shield', '5':'maxhp' };
+        if (shopKeys[k]){ buy(shopKeys[k]); ev.preventDefault(); }
+        else if (k === 'Enter' || k === ' ' || k === 'Escape'){ closeShop(); ev.preventDefault(); }
+        return;
+      }
+      // En el menú principal: Enter empieza la partida
+      if (menuOpen){
+        if (k === 'Enter'){ startFromMenu(); ev.preventDefault(); }
+        return;
+      }
+      // Pausa con Esc o P durante la partida
+      if ((k === 'Escape' || k === 'p' || k === 'P') && S && S.started && !S.over){
+        openPause(); ev.preventDefault(); return;
+      }
       if (!playing()) return;
-      var k = ev.key;
       var moved = true;
       if (k === 'ArrowUp' || k === 'w' || k === 'W') tryMove(0, -1);
       else if (k === 'ArrowDown' || k === 's' || k === 'S') tryMove(0, 1);
@@ -1474,8 +1446,8 @@
     canvas.addEventListener('pointerdown', function(ev){
       if (!playing()) return;
       var rect = canvas.getBoundingClientRect();
-      var tx = camX + Math.floor((ev.clientX - rect.left) / rect.width * viewW);
-      var ty = camY + Math.floor((ev.clientY - rect.top) / rect.height * viewH);
+      var tx = camX + Math.floor((ev.clientX - rect.left - offX) / tile);
+      var ty = camY + Math.floor((ev.clientY - rect.top - offY) / tile);
       var dx = tx - S.player.x, dy = ty - S.player.y;
       if (Math.abs(dx) + Math.abs(dy) === 1) tryMove(dx, dy);
       else if (dx === 0 && dy === 0) waitTurn();
