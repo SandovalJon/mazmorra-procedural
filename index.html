@@ -109,11 +109,17 @@
 
       /* ---------- Registro (superpuesto en una esquina, semitransparente) ---------- */
       .log{
+        /* El registro muestra exactamente 3 líneas COMPLETAS: la altura
+           de la lista es 3 × la altura de línea exacta (--log-line) y
+           cada línea ocupa justo eso, así ninguna queda cortada a la
+           mitad en ningún tamaño ni orientación. Sin scroll: el
+           registro tiene pointer-events:none y no se puede desplazar. */
+        --log-fs:.98rem;
+        --log-line:1.323rem; /* .98rem × 1.35 */
         position:fixed; z-index:20;
         top:calc(env(safe-area-inset-top, 0px) + 76px);
         left:8px;
         width:min(350px, 64vw);
-        max-height:106px; overflow-y:auto; overflow-x:hidden;
         padding:8px 12px;
         background:rgba(20, 16, 30, 0.5);
         backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
@@ -123,11 +129,14 @@
       }
       .log-meta{
         display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
-        margin-top:4px; color:var(--ink-dim); font-size:.78rem;
+        margin-top:4px; color:var(--ink-dim); font-size:.78rem; line-height:1.3;
       }
       .log-meta code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
-      .log ul{ list-style:none; margin:0; padding:0; }
-      .log li{ padding:2px 0; font-size:.98rem; color:var(--ink-dim); }
+      .log ul{
+        list-style:none; margin:0; padding:0;
+        height:calc(var(--log-line) * 3); overflow:hidden;
+      }
+      .log li{ padding:0; font-size:var(--log-fs); line-height:var(--log-line); color:var(--ink-dim); }
       .log li:first-child{ color:var(--ink); }
       .log li.good{ color:var(--venom); }
       .log li.bad{ color:#ff8f93; }
@@ -193,6 +202,12 @@
         touch-action:manipulation; user-select:none; -webkit-user-select:none;
       }
       .menu-btn:active{ transform:translateY(2px); box-shadow:0 2px 0 rgba(10, 7, 20, 0.7); }
+      /* Botón armado por la confirmación en dos toques: pide el segundo
+         toque en rojo antes de descartar la partida. */
+      .menu-btn.armed{
+        border-color:var(--blood); color:#ffb3b8;
+        background:rgba(96, 26, 36, 0.55);
+      }
       .overlay .big-btn{ min-width:min(280px, 82vw); }
       .menu-howto{
         max-width:56ch; text-align:left;
@@ -208,6 +223,12 @@
         font-family:ui-monospace, Menlo, monospace; font-size:.8rem;
         background:#00000066; border:1px solid var(--panel-edge); border-bottom-width:2px;
         border-radius:6px; padding:1px 6px; color:var(--amber);
+      }
+      /* Versión del juego: letra chica y discreta al pie de los menús.
+         El texto sale de la constante GAME_VERSION del script. */
+      .game-version{
+        margin:6px 0 0; font-size:.76rem; letter-spacing:.08em;
+        color:var(--ink-dim); opacity:.75;
       }
 
       /* ---------- Paneles sobre el tablero (menú, pausa, muerte, tienda) ---------- */
@@ -305,8 +326,7 @@
         .stat{ padding:4px 7px 5px; }
         .stat .v{ font-size:.95rem; }
         #btn-pause{ width:40px; }
-        .log{ max-height:88px; }
-        .log li{ font-size:.88rem; }
+        .log{ --log-fs:.88rem; --log-line:1.188rem; } /* .88rem × 1.35 */
         .dpad{ grid-template-columns:repeat(3, 50px); grid-template-rows:repeat(3, 50px); gap:5px; }
         .actions button{ min-height:48px; font-size:.82rem; }
         .actions button .hint{ font-size:.7rem; }
@@ -339,9 +359,9 @@
         #btn-pause{ width:38px; }
         .log{
           top:calc(env(safe-area-inset-top, 0px) + 58px);
-          width:min(300px, 44vw); max-height:64px;
+          width:min(300px, 44vw);
+          --log-fs:.82rem; --log-line:1.066rem; /* .82rem × 1.3 */
         }
-        .log li{ font-size:.82rem; line-height:1.3; }
         .log-meta{ font-size:.7rem; }
         .dpad{ grid-template-columns:repeat(3, 44px); grid-template-rows:repeat(3, 44px); gap:4px; }
         .dpad button{ font-size:1.15rem; }
@@ -492,6 +512,7 @@
             y lo sigue al moverse.</p>
           </div>
           <p class="sub">Muévete con las flechas, WASD o el mando en pantalla. Choca contra un monstruo para atacarlo.</p>
+          <p class="game-version" aria-label="Versión del juego"></p>
         </div>
       </div>
 
@@ -501,11 +522,18 @@
           <button class="big-btn" id="pause-resume" type="button">Continuar</button>
           <button class="menu-btn" id="pause-restart" type="button">Reiniciar partida</button>
           <button class="menu-btn" id="pause-menu" type="button">Menú principal</button>
+          <p class="game-version" aria-label="Versión del juego"></p>
         </div>
       </div>
 
     <script>
     "use strict";
+    /* Versión del juego: se cambia SOLO aquí en cada publicación.
+       Se muestra al pie del menú principal y del menú de pausa. */
+    var GAME_VERSION = 'v2.2';
+    Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
+      el.textContent = GAME_VERSION;
+    });
     /* ============================================================
        MAZMORRA PROCEDURAL — roguelike por turnos
        Generación: salas aleatorias + pasillos en L, BFS de control.
@@ -1383,6 +1411,7 @@
     }
     function showMenu(){
       menuOpen = true;
+      disarmAllConfirms();
       refreshMenu();
       document.getElementById('menu').hidden = false;
     }
@@ -1400,24 +1429,58 @@
       // Con la tienda abierta o en el menú principal la pausa no se abre
       if (!S || !S.started || S.over || shopOpen || menuOpen || paused) return;
       paused = true;
+      disarmAllConfirms();
       document.getElementById('pause').hidden = false;
     }
     function closePause(){
       paused = false;
       document.getElementById('pause').hidden = true;
     }
+    /* ---------- Confirmación en dos toques para perder la partida ----------
+       «Nueva partida» (menú principal) y «Reiniciar partida» (pausa)
+       descartan la partida en curso, así que piden confirmación: el
+       primer toque arma el botón (su texto pasa a «¿Seguro? Toca de
+       nuevo») y solo un segundo toque dentro de los siguientes 3
+       segundos ejecuta; si el plazo pasa sin segundo toque, el botón
+       se desarma solo y vuelve a su texto normal. */
+    var confirmTimers = {};
+    function disarmConfirm(btn){
+      if (!btn || !btn.dataset.armed) return;
+      delete btn.dataset.armed;
+      btn.classList.remove('armed');
+      btn.textContent = btn.dataset.label;
+      if (confirmTimers[btn.id]){ clearTimeout(confirmTimers[btn.id]); delete confirmTimers[btn.id]; }
+    }
+    function disarmAllConfirms(){
+      disarmConfirm(document.getElementById('menu-new'));
+      disarmConfirm(document.getElementById('pause-restart'));
+    }
+    function armable(btn, action){
+      btn.dataset.label = btn.textContent;
+      btn.addEventListener('click', function(){
+        if (btn.dataset.armed){
+          disarmConfirm(btn);
+          action();
+        } else {
+          btn.dataset.armed = '1';
+          btn.classList.add('armed');
+          btn.textContent = '¿Seguro? Toca de nuevo';
+          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
+        }
+      });
+    }
     document.getElementById('ov-btn').addEventListener('click', function(){ newGame(); });
     document.getElementById('menu-play').addEventListener('click', function(){
       if (gameInProgress()) continueFromMenu(); else startFromMenu();
     });
-    document.getElementById('menu-new').addEventListener('click', startFromMenu);
+    armable(document.getElementById('menu-new'), startFromMenu);
     document.getElementById('menu-how-btn').addEventListener('click', function(){
       var h = document.getElementById('menu-howto');
       h.hidden = !h.hidden;
     });
     document.getElementById('btn-pause').addEventListener('click', openPause);
     document.getElementById('pause-resume').addEventListener('click', closePause);
-    document.getElementById('pause-restart').addEventListener('click', function(){ closePause(); newGame(); });
+    armable(document.getElementById('pause-restart'), function(){ closePause(); newGame(); });
     document.getElementById('pause-menu').addEventListener('click', function(){ closePause(); showMenu(); });
     document.getElementById('btn-new').addEventListener('click', function(){ newGame(); });
     document.getElementById('btn-potion').addEventListener('click', drinkPotion);
