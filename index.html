@@ -111,17 +111,17 @@
       body.ui-hidden .hud,
       body.ui-hidden .log,
       body.ui-hidden .controls{ display:none; }
-      /* ---------- Desvanecimiento por inactividad (v2.7) ----------
-         Tras unos segundos sin un motivo para mirar, el HUD y el
-         registro bajan suavemente hasta ~13% de opacidad para no
-         tapar la mazmorra (arriba a la izquierda). La salida es lenta
-         y suave; el regreso es casi instantáneo porque al quitarse la
-         clase manda la transición corta de la regla base. Una vez
-         desvanecidos SOLO despiertan al recibir daño, con un mensaje
-         importante del registro o con el botón ojo (ver wakeUI), y
-         con la vida baja (≤30%) no se desvanecen nunca. El mando, los
-         botones de acción y el botón ojo NO participan: siempre
-         visibles. */
+      /* ---------- Desvanecimiento en movimiento (v2.15) ----------
+         El HUD y el registro bajan suavemente hasta ~13% de
+         opacidad SOLO mientras el jugador está en movimiento (para
+         no tapar la mazmorra al cruzarla); quieto se ven enteros
+         siempre, y despiertan al instante con daño, un mensaje
+         importante, el botón ojo, cualquier tecla o el ratón
+         encima (ver wakeUI). La salida es lenta y suave; el regreso
+         es casi instantáneo porque al quitarse la clase manda la
+         transición corta de la regla base. Con la vida baja (≤30%)
+         no se desvanecen nunca. El mando, los botones de acción y
+         el botón ojo NO participan: siempre visibles. */
       .hud, .log{ transition:opacity .15s ease; }
       body.ui-idle .hud, body.ui-idle .log{ opacity:.13; transition:opacity .9s ease; }
       .stat.hp .v{ color:#ff8f93; }
@@ -179,9 +179,11 @@
       .log-meta code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
       .log ul{
         list-style:none; margin:0; padding:0;
-        /* Alto según los mensajes presentes, nunca más de 5 líneas:
-           la caja crece con el registro, no al revés. */
-        height:auto; max-height:calc(var(--log-line) * 5); overflow:hidden;
+        /* Alto para 5 ENTRADAS (v2.15): la lista guarda los últimos
+           5 mensajes (pruneLog cuenta entradas, no líneas) y la caja
+           admite que alguna entrada larga salte a una segunda
+           línea sin cortarse: tope holgado de 10 líneas. */
+        height:auto; max-height:calc(var(--log-line) * 10); overflow:hidden;
       }
       .log li{ padding:0; font-size:var(--log-fs); line-height:var(--log-line); color:var(--ink-dim); }
       .log li:first-child{ color:var(--ink); }
@@ -544,6 +546,9 @@
           <button type="button" id="btn-fs">
             <span>Pantalla completa</span><span class="hint" id="fs-hint">girar a horizontal</span>
           </button>
+          <button type="button" id="btn-view">
+            <span>🔍 Vista</span><span class="hint" id="view-hint">cerca · sígueme</span>
+          </button>
           <button type="button" class="btn-new" id="btn-new">
             <span>Nueva partida</span><span class="hint">otra mazmorra, otra suerte</span>
           </button>
@@ -597,7 +602,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.14';
+    var GAME_VERSION = 'v2.15';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -641,6 +646,16 @@
        partida, y se restaura al abrir. Todo acceso va en try/catch:
        sin almacenamiento disponible, el sonido arranca activado. */
     var SOUND_KEY = 'mazmorra-procedural-sound';
+    /* Preferencia de vista (v2.15), con su propia clave como la de
+       sonido: 'follow' = cámara seguidora con zoom en pantallas
+       grandes; 'full' = mapa completo. En pantallas chicas manda
+       siempre la ventana que quepa, se guarde lo que se guarde. */
+    var VIEW_KEY = 'mazmorra-procedural-view';
+    var viewMode = 'follow';
+    try{ if (localStorage.getItem(VIEW_KEY) === 'full') viewMode = 'full'; }catch(e){ /* sin almacenamiento: vista seguidora */ }
+    function saveViewPref(){
+      try{ localStorage.setItem(VIEW_KEY, viewMode); }catch(e){ /* sin almacenamiento: la preferencia no persiste, sin más */ }
+    }
     var audioCtx = null, soundOn = true;
     try{ if (localStorage.getItem(SOUND_KEY) === '0') soundOn = false; }catch(e){ /* sin almacenamiento: sonido activado */ }
     function saveSoundPref(){
@@ -739,7 +754,7 @@
         // «respira» con una LFO muy lenta
         var droneFilter = ctx.createBiquadFilter();
         droneFilter.type = 'lowpass'; droneFilter.frequency.value = 320; droneFilter.Q.value = 0.6;
-        var droneGain = ctx.createGain(); droneGain.gain.value = 0.055;
+        var droneGain = ctx.createGain(); droneGain.gain.value = 0.09; // v2.15: dron más presente (antes 0.055, casi no se oía)
         droneFilter.connect(droneGain); droneGain.connect(master);
         var droneSend = ctx.createGain(); droneSend.gain.value = 0.35;
         droneGain.connect(droneSend); droneSend.connect(verb);
@@ -794,7 +809,7 @@
         var deg = 2 + Math.floor(r() * 3);
         pattern = [];
         for (var i = 0; i < 16; i++){
-          if (r() < 0.42){ pattern.push(-1); continue; }
+          if (r() < 0.27){ pattern.push(-1); continue; } // v2.15: menos silencios, melodía ~25% más densa
           deg += Math.floor(r() * (2 * maxStep + 1)) - maxStep;
           if (deg < 0) deg = 0;
           if (deg > scale.length - 1) deg = scale.length - 1;
@@ -853,7 +868,7 @@
         if (deg >= 0){
           var oct = (deg <= 1 && Math.random() < 0.35) ? 0 : 1;
           var m = rootMidi + 12 + scale[deg] + 12 * oct - Math.round(floorTension() * 4);
-          pluck(mtof(m), t, 0.045 + intensity * 0.05 + Math.random() * 0.02);
+          pluck(mtof(m), t, 0.058 + intensity * 0.06 + Math.random() * 0.025); // v2.15: notas ~30% más fuertes
         }
       }
       function tick(){
@@ -921,6 +936,7 @@
     var paused = false;   // menú de pausa abierto: el juego se congela
     var menuOpen = true;  // menú principal visible (así abre el juego)
     var autoRoute = null; // ruta automática en curso {x,y,tx,ty,timer} (v2.14)
+    var stairsArmUntil = 0; // confirmación de bajada armada hasta este instante (v2.15)
     var inputQueue = [];  // cola de acciones tecleadas/tocadas (v2.14)
     var inputTimer = null; // temporizador que drena la cola paso a paso
 
@@ -1086,6 +1102,9 @@
         corridors: d.corridors || {},
         enemies: d.enemies, items: d.items, stairs: d.stairs
       };
+      // Las puertas no se guardan (v2.15): se recalculan del mapa y
+      // los pasillos restaurados, igual que al generar el piso.
+      S.doors = computeDoors(S.map, S.corridors);
       floats = [];
       pruneEnemies(); // red de seguridad: fuera cualquier enemigo sobre una pared
       shopOpen = !!d.shopOpen;
@@ -1112,13 +1131,13 @@
        elite: lleva corona y borde dorados, barra de vida siempre
        visible y aviso en el registro al entrar en contacto visual. */
     var ENEMIES = [
-      { kind:'slime',    name:'Babosa de cueva', hp:5,  atk:2, def:0, xp:8,  gold:[1,6],   minFloor:1, f:true },
-      { kind:'bat',      name:'Murciélago',      hp:5,  atk:4, def:0, xp:10, gold:[0,4],   minFloor:1, swift:true },
-      { kind:'spider',   name:'Araña cripta',    hp:9,  atk:5, def:1, xp:14, gold:[2,8],   minFloor:2, f:true },
-      { kind:'skeleton', name:'Esqueleto',       hp:12, atk:6, def:1, xp:18, gold:[3,10],  minFloor:2 },
-      { kind:'orc',      name:'Orco saqueador',  hp:18, atk:7, def:2, xp:26, gold:[6,16],  minFloor:3, elite:true },
-      { kind:'wraith',   name:'Espectro',        hp:15, atk:10,def:1, xp:32, gold:[8,20],  minFloor:4, elite:true },
-      { kind:'golem',    name:'Gólem de piedra', hp:30, atk:9, def:4, xp:45, gold:[12,28], minFloor:5, elite:true }
+      { kind:'slime',    name:'Babosa de cueva', hp:7,  atk:2, def:0, xp:8,  gold:[3,8],   minFloor:1, f:true },
+      { kind:'bat',      name:'Murciélago',      hp:5,  atk:4, def:0, xp:10, gold:[2,6],   minFloor:1, swift:true },
+      { kind:'spider',   name:'Araña cripta',    hp:9,  atk:5, def:1, xp:14, gold:[4,10],  minFloor:2, f:true },
+      { kind:'skeleton', name:'Esqueleto',       hp:12, atk:6, def:1, xp:18, gold:[5,12],  minFloor:2 },
+      { kind:'orc',      name:'Orco saqueador',  hp:18, atk:7, def:2, xp:26, gold:[8,18],  minFloor:3, elite:true },
+      { kind:'wraith',   name:'Espectro',        hp:15, atk:10,def:1, xp:32, gold:[10,22], minFloor:4, elite:true },
+      { kind:'golem',    name:'Gólem de piedra', hp:30, atk:9, def:4, xp:45, gold:[14,30], minFloor:5, elite:true }
     ];
     var BOSS = { kind:'boss', name:'Señor de la Mazmorra', hp:55, atk:12, def:3, xp:120, gold:[40,80] };
 
@@ -1202,35 +1221,87 @@
       if (rooms.length > 4 && chance(0.7)) corridor(rooms[0].cx, rooms[0].cy, rooms[rooms.length-1].cx, rooms[rooms.length-1].cy);
 
       S.map = map; S.seen = seen; S.vis = vis; S.corridors = corridors;
+      S.doors = computeDoors(map, corridors); // puertas reales, sin racimos (v2.15)
+      stairsArmUntil = 0; // piso nuevo: ninguna bajada a medias
 
-      // Jugador en la primera sala, escaleras en la última
+      // Jugador en la primera sala; escaleras en la sala MÁS LEJANA
+      // de la inicial (v2.15): antes caían en la última sala creada
+      // y a veces quedaban a ~6 pasos del inicio, con lo que se
+      // podía bajar sin pelear. Con 9–13 salas, el centro más
+      // lejano en Manhattan casi siempre queda a ≥15 casillas.
       var p = S.player;
       p.x = rooms[0].cx; p.y = rooms[0].cy;
-      var last = rooms[rooms.length - 1];
-      S.stairs = { x: last.cx, y: last.cy };
+      var stairsRoom = rooms[0], stairsDist = -1;
+      for (i = 1; i < rooms.length; i++){
+        var rd = Math.abs(rooms[i].cx - p.x) + Math.abs(rooms[i].cy - p.y);
+        if (rd > stairsDist){ stairsDist = rd; stairsRoom = rooms[i]; }
+      }
+      var last = stairsRoom;
+      S.stairs = { x: stairsRoom.cx, y: stairsRoom.cy };
 
       // Objetos (la lista de enemigos se vacía ya: freeTile la consulta
       // para no colocar nada —ni otro enemigo— sobre una casilla ocupada)
       S.items = [];
       S.enemies = [];
+      function tileFree(tx, ty, minDist){
+        if (map[ty][tx] !== 0) return false;
+        if (Math.abs(tx - p.x) + Math.abs(ty - p.y) < minDist) return false;
+        if (tx === S.stairs.x && ty === S.stairs.y) return false;
+        if (S.items.some(function(it){ return it.x === tx && it.y === ty; })) return false;
+        if (S.enemies.some(function(e){ return e.x === tx && e.y === ty; })) return false;
+        return true;
+      }
       function freeTile(minDist){
+        if (minDist == null) minDist = 3;
         for (var t = 0; t < 200; t++){
           var tx = ri(0, W-1), ty = ri(0, H-1);
-          if (map[ty][tx] !== 0) continue;
-          if (Math.abs(tx - p.x) + Math.abs(ty - p.y) < (minDist || 3)) continue;
-          if (tx === S.stairs.x && ty === S.stairs.y) continue;
-          var used = S.items.some(function(it){ return it.x === tx && it.y === ty; });
-          if (used) continue;
-          var occupied = S.enemies.some(function(e){ return e.x === tx && e.y === ty; });
-          if (occupied) continue;
-          return { x: tx, y: ty };
+          if (tileFree(tx, ty, minDist)) return { x: tx, y: ty };
         }
         return null;
       }
-      var nChests = ri(1, 3);
-      for (i = 0; i < nChests; i++){ var ct = freeTile(4); if (ct) S.items.push({ type:'chest', x:ct.x, y:ct.y }); }
+      /* Colocación garantizada (v2.15): si la distancia pedida no
+         deja sitio, se relaja paso a paso (6 → 4 → 2 → 1) y, si ni
+         así sale, se barre el mapa en busca de cualquier suelo
+         libre. Antes, un freeTile fallido descartaba la pieza en
+         silencio: pisos con menos enemigos de los debidos y hasta
+         sin un solo cofre en cinco pisos seguidos. */
+      function freeTileRelaxed(minDist){
+        var steps = [minDist, 4, 2, 1];
+        for (var s = 0; s < steps.length; s++){
+          if (steps[s] > minDist) continue;
+          var t = freeTile(steps[s]);
+          if (t) return t;
+        }
+        for (var y = 0; y < H; y++) for (var x = 0; x < W; x++){
+          if (tileFree(x, y, 1)) return { x: x, y: y };
+        }
+        return null;
+      }
+      // Casilla libre DENTRO de una sala (los cofres viven en salas,
+      // no en pasillos, v2.15); la sala inicial se evita al principio.
+      function roomTile(minDist, skipStart){
+        for (var t = 0; t < 300; t++){
+          var r = rooms[ri(0, rooms.length - 1)];
+          if (skipStart && r === rooms[0]) continue;
+          var tx = ri(r.x, r.x + r.w - 1), ty = ri(r.y, r.y + r.h - 1);
+          if (tileFree(tx, ty, minDist)) return { x: tx, y: ty };
+        }
+        return null;
+      }
+      /* Cofres: SIEMPRE al menos 2 por piso (v2.15), dentro de una
+         sala si se puede y con caída a la colocación garantizada:
+         ningún piso se queda sin cofres por mala suerte al tirar
+         posiciones al azar sobre todo el mapa. */
+      var nChests = ri(2, 3);
+      for (i = 0; i < nChests; i++){
+        var ct = roomTile(4, true) || roomTile(2, false) || freeTileRelaxed(2);
+        if (ct) S.items.push({ type:'chest', x:ct.x, y:ct.y });
+      }
+      /* Oro del suelo: montones modestos (3–10, v2.15) y nunca
+         regalados junto al inicio: siempre a ≥6 casillas del
+         jugador; si no hay sitio tan lejos, esa pila no sale. */
       var nGold = ri(3, 6);
-      for (i = 0; i < nGold; i++){ var gt = freeTile(2); if (gt) S.items.push({ type:'gold', x:gt.x, y:gt.y, amount: ri(4, 18) }); }
+      for (i = 0; i < nGold; i++){ var gt = freeTile(6); if (gt) S.items.push({ type:'gold', x:gt.x, y:gt.y, amount: ri(3, 10) }); }
       var nPot = chance(0.55) ? 1 : 0; // pociones escasas en el suelo
       for (i = 0; i < nPot; i++){ var pt = freeTile(2); if (pt) S.items.push({ type:'potion', x:pt.x, y:pt.y }); }
       if (chance(0.55)){ var st = freeTile(5); if (st) S.items.push({ type: chance(0.5) ? 'sword' : 'shield', x:st.x, y:st.y }); }
@@ -1240,7 +1311,7 @@
       var pool = ENEMIES.filter(function(e){ return e.minFloor <= S.floor; });
       var n = Math.min(6 + S.floor * 2, 20);
       for (i = 0; i < n; i++){
-        var et = freeTile(6); if (!et) continue;
+        var et = freeTileRelaxed(6); if (!et) continue; // v2.15: el cupo del piso se coloca entero, sin descartes mudos
         var base = pick(pool);
         var scale = 1 + (S.floor - 1) * 0.16;
         S.enemies.push({
@@ -1255,7 +1326,7 @@
       }
       if (isBossFloor){
         var bt = { x: last.cx + (last.w > 2 ? 1 : 0), y: last.cy };
-        if (map[bt.y][bt.x] !== 0 || (bt.x === S.stairs.x && bt.y === S.stairs.y) || enemyAt(bt.x, bt.y) || itemAt(bt.x, bt.y) || (bt.x === p.x && bt.y === p.y)) bt = freeTile(4) || bt;
+        if (map[bt.y][bt.x] !== 0 || (bt.x === S.stairs.x && bt.y === S.stairs.y) || enemyAt(bt.x, bt.y) || itemAt(bt.x, bt.y) || (bt.x === p.x && bt.y === p.y)) bt = freeTileRelaxed(4) || bt;
         var bs = 1 + (S.floor / 5 - 1) * 0.7;
         S.enemies.push({
           kind:'boss', name: BOSS.name, swift:false, x: bt.x, y: bt.y,
@@ -1291,11 +1362,104 @@
       }
       return true;
     }
+    /* Puertas reales del piso (v2.15): una puerta es una casilla de
+       pasillo que desemboca en suelo de sala. Antes se decidía al
+       dibujar, casilla a casilla, y un pasillo que rozaba una sala
+       a lo largo pintaba filas enteras de marcos (hasta 11 seguidos,
+       bloques de 2×2, marcos flotando en paredes ciegas). Ahora se
+       calculan una sola vez por piso: las candidatas contiguas se
+       agrupan y de cada grupo se queda UNA sola puerta, la más
+       cercana al centro del grupo. Función pura de (mapa, pasillos):
+       el guardado no guarda las puertas; al restaurar se recalculan
+       igual, sin tocar el formato. */
+    function computeDoors(map, corridors){
+      var doors = {};
+      if (!corridors) return doors;
+      var cand = {}, keys = [];
+      for (var key in corridors){
+        if (!Object.prototype.hasOwnProperty.call(corridors, key)) continue;
+        var parts = key.split(',');
+        var cx = parseInt(parts[0], 10), cy = parseInt(parts[1], 10);
+        if (!inBounds(cx, cy) || map[cy][cx] !== 0) continue;
+        var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (var i = 0; i < 4; i++){
+          var nx = cx + dirs[i][0], ny = cy + dirs[i][1];
+          if (inBounds(nx, ny) && map[ny][nx] === 0 && !corridors[nx + ',' + ny]){
+            cand[key] = { x:cx, y:cy };
+            keys.push(key);
+            break;
+          }
+        }
+      }
+      // Agrupar candidatas contiguas (4 direcciones) y quedarse con
+      // una por grupo: jamás dos casillas de puerta pegadas.
+      var used = {};
+      for (var k = 0; k < keys.length; k++){
+        if (used[keys[k]]) continue;
+        var group = [], queue = [cand[keys[k]]];
+        used[keys[k]] = true;
+        while (queue.length){
+          var cur = queue.pop();
+          group.push(cur);
+          for (var j = 0; j < 4; j++){
+            var gx = cur.x + [[1,0],[-1,0],[0,1],[0,-1]][j][0];
+            var gy = cur.y + [[1,0],[-1,0],[0,1],[0,-1]][j][1];
+            var gk = gx + ',' + gy;
+            if (cand[gk] && !used[gk]){ used[gk] = true; queue.push(cand[gk]); }
+          }
+        }
+        var mx = 0, my = 0;
+        group.forEach(function(g){ mx += g.x; my += g.y; });
+        mx /= group.length; my /= group.length;
+        var bestG = group[0], bestGd = Infinity;
+        group.forEach(function(g){
+          var gd = Math.abs(g.x - mx) + Math.abs(g.y - my);
+          if (gd < bestGd){ bestGd = gd; bestG = g; }
+        });
+        doors[bestG.x + ',' + bestG.y] = true;
+      }
+      return doors;
+    }
+
+    /* Visión (v2.15): inundación BFS desde el jugador SOLO por
+       suelo, hasta FOV pasos; las paredes pegadas a un suelo
+       alcanzado se ven (son el borde de la luz), pero nada de lo
+       que haya DETRÁS de una pared existe para el jugador. Antes
+       los rayos de línea de vista se colaban entre muros y se
+       veían escaleras y enemigos de salas sin entrar, y lo visto
+       así quedaba marcado como explorado para siempre. */
     function computeVis(){
       var p = S.player;
-      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++){
-        var d = Math.max(Math.abs(x - p.x), Math.abs(y - p.y));
-        var v = d <= FOV && los(p.x, p.y, x, y);
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) S.vis[y][x] = false;
+      var dist = [];
+      for (y = 0; y < H; y++) dist.push(new Array(W).fill(-1));
+      var queue = [{ x:p.x, y:p.y }];
+      dist[p.y][p.x] = 0;
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (var head = 0; head < queue.length; head++){
+        var cur = queue[head];
+        if (dist[cur.y][cur.x] >= FOV) continue;
+        for (var i = 0; i < 4; i++){
+          var nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+          if (!inBounds(nx, ny) || dist[ny][nx] !== -1 || S.map[ny][nx] !== 0) continue;
+          dist[ny][nx] = dist[cur.y][cur.x] + 1;
+          queue.push({ x:nx, y:ny });
+        }
+      }
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++){
+        var v = false;
+        if (dist[y][x] !== -1) v = true; // suelo alcanzado por la luz
+        else if (S.map[y][x] === 1){
+          // Pared visible solo si toca un suelo alcanzado y está
+          // dentro del radio de la antorcha: el borde, nunca más allá.
+          var cheb = Math.max(Math.abs(x - p.x), Math.abs(y - p.y));
+          if (cheb <= FOV){
+            for (var j = 0; j < 4; j++){
+              var wx = x + dirs[j][0], wy = y + dirs[j][1];
+              if (inBounds(wx, wy) && dist[wy][wx] !== -1){ v = true; break; }
+            }
+          }
+        }
         S.vis[y][x] = v;
         if (v) S.seen[y][x] = true;
       }
@@ -1393,15 +1557,36 @@
         return;
       }
       if (S.map[ny][nx] === 1) return; // pared: no gasta turno
+      /* Bajar de piso pide confirmación en dos toques (v2.15), como
+         «Nueva partida»: el primer avance hacia las escaleras las
+         arma y avisa, sin moverse ni gastar turno; el segundo
+         avance hacia ellas dentro de CONFIRM_MS baja de verdad.
+         Así nadie desciende por un toque o una tecla de más. */
+      if (S.stairs.x === nx && S.stairs.y === ny){
+        if (Date.now() > stairsArmUntil){
+          stairsArmUntil = Date.now() + CONFIRM_MS;
+          log('Escaleras al piso ' + (S.floor + 1) + ': avanza otra vez hacia ellas para bajar.', 'loot', true);
+          updateHUD(); draw();
+          return;
+        }
+        stairsArmUntil = 0;
+        p.x = nx; p.y = ny;
+        sfx.step();
+        descend();
+        return;
+      }
       p.x = nx; p.y = ny;
       sfx.step();
       if (item) pickup(item);
-      if (S.stairs.x === nx && S.stairs.y === ny){ descend(); return; }
       endTurn();
     }
     function waitTurn(){ if (!playing()) return; endTurn(); }
 
     function endTurn(){
+      // Empezar a moverse tras un rato quieto despierta la interfaz
+      // (v2.15): el desvanecimiento solo corre en movimiento seguido.
+      if (Date.now() - lastActionAt > 1500) wakeUI();
+      lastActionAt = Date.now();
       S.turn++;
       enemiesAct();
       pruneEnemies();
@@ -1460,6 +1645,21 @@
       if (S.stairs.x === x && S.stairs.y === y && !(tx === x && ty === y)) return false;
       return true;
     }
+    /* ¿Habría ruta hasta (tx,ty) si los enemigos no ocuparan
+       casillas? Sirve para decir POR QUÉ se detiene una ruta
+       (v2.15): no es lo mismo «sin camino explorado» que «un
+       enemigo tapa el único paso». */
+    function routeBlockedByEnemy(tx, ty){
+      var p = S.player;
+      var path = findPath(p.x, p.y, tx, ty, function(x, y){
+        if (!inBounds(x, y) || !S.seen[y][x] || S.map[y][x] === 1) return false;
+        var item = itemAt(x, y);
+        if (item && item.type === 'chest') return false;
+        if (S.stairs.x === x && S.stairs.y === y && !(tx === x && ty === y)) return false;
+        return true;
+      });
+      return !!(path && path.length);
+    }
     function enemyAdjacentToPlayer(){
       var p = S.player;
       var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
@@ -1502,7 +1702,12 @@
         if (path && (!best || path.length < best.length)){ best = path; bestTarget = tg; }
       }
       if (!best || !best.length){
-        log('No hay ruta explorada hasta ahí.');
+        var blocked = false;
+        for (var b = 0; b < targets.length; b++){
+          if (routeBlockedByEnemy(targets[b].x, targets[b].y)){ blocked = true; break; }
+        }
+        if (blocked) log('Ruta detenida: un enemigo bloquea el camino.', 'bad');
+        else log('No hay ruta explorada hasta ahí.');
         return false;
       }
       if (enemyAdjacentToPlayer()){
@@ -1511,7 +1716,10 @@
       }
       autoRoute = { x:tx, y:ty, tx:bestTarget.x, ty:bestTarget.y, timer:null };
       log('Ruta automática hacia la casilla marcada. Toca o teclea para cancelarla.');
-      autoRoute.timer = setInterval(stepAutoRoute, 160);
+      // Las rutas largas caminan más rápido (v2.15): a 160 ms por
+      // paso, cruzar el mapa entero se hacía eterno.
+      var stepMs = best.length >= 16 ? 70 : (best.length >= 8 ? 110 : 160);
+      autoRoute.timer = setInterval(stepAutoRoute, stepMs);
       stepAutoRoute(); // primer paso al instante
       return true;
     }
@@ -1530,7 +1738,10 @@
       var path = findPath(p.x, p.y, gx, gy, function(x, y){ return routePassable(x, y, gx, gy); });
       if (!path || !path.length){
         stopAutoRoute();
-        log('Ruta interrumpida: ya no hay camino explorado hasta ahí.');
+        // El motivo queda dicho (v2.15): enemigo en el único paso
+        // o camino explorado agotado no son el mismo problema.
+        if (routeBlockedByEnemy(gx, gy)) log('Ruta detenida: un enemigo bloquea el único camino.', 'bad');
+        else log('Ruta detenida: ya no queda camino explorado hasta ahí.', 'bad');
         draw();
         return;
       }
@@ -1541,9 +1752,18 @@
         draw();
         return;
       }
+      var bx = p.x, by = p.y, bf = S.floor;
       tryMove(next.x - p.x, next.y - p.y);
       if (!autoRoute) return; // bajar de piso/tienda/muerte ya la canceló
       if (!playing()){ stopAutoRoute(); return; }
+      if (S.floor === bf && p.x === bx && p.y === by){
+        // El paso no movió al jugador: las escaleras quedaron
+        // armadas esperando el segundo avance (v2.15). La ruta se
+        // detiene aquí; el aviso ya está en el registro.
+        stopAutoRoute();
+        draw();
+        return;
+      }
       if (p.x === gx && p.y === gy){
         stopAutoRoute();
         log('Has llegado.');
@@ -1575,11 +1795,11 @@
         var g = ri(foe.goldMin, foe.goldMax);
         p.gold += g;
         sfx.die();
-        log('Derrotas ' + artAl(foe) + foe.name + '. +' + foe.xp + ' XP' + (g ? ', +' + g + ' de oro.' : '.'), 'good');
+        log('Derrotas ' + artAl(foe) + foe.name + ': +' + foe.xp + ' XP' + (g ? ', +' + g + ' oro.' : '.'), 'good');
         gainXP(foe.xp);
-        if (foe.boss) log('¡El Señor de la Mazmorra ha caído! Las escaleras quedan libres.', 'loot');
+        if (foe.boss) log('¡El Señor de la Mazmorra ha caído! Escaleras libres.', 'loot');
       } else {
-        log('Golpeas ' + artAl(foe) + foe.name + ' por ' + d + ' de daño. Le quedan ' + foe.hp + ' PV.');
+        log('Golpeas ' + artAl(foe) + foe.name + ': −' + d + ' PV (quedan ' + foe.hp + ').');
       }
     }
 
@@ -1590,6 +1810,9 @@
         p.xp -= p.xpNext; p.lv++;
         p.xpNext = Math.round(p.xpNext * 1.45);
         var hpBefore = p.hp;
+        // Subir de nivel cura el 50% de la vida máxima, NO entera
+        // (v2.15): el daño recibido sigue contando y las pociones
+        // y la curación de la tienda mantienen su valor.
         p.maxhp += 4; p.hp = Math.min(p.maxhp, p.hp + Math.ceil(p.maxhp * 0.5));
         var healed = p.hp - hpBefore;
         p.atk += 1;
@@ -1602,8 +1825,33 @@
       }
     }
 
+    /* Distancias BFS al jugador por todo el suelo del piso
+       (v2.15): se calculan una vez por turno y todos los enemigos
+       descienden por ese campo — camino más corto de verdad, sin
+       quedarse abrazados a una pared como con el paso codicioso. */
+    function enemyDistField(){
+      var p = S.player;
+      var dist = [];
+      for (var y = 0; y < H; y++) dist.push(new Array(W).fill(-1));
+      var queue = [{ x:p.x, y:p.y }];
+      dist[p.y][p.x] = 0;
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (var head = 0; head < queue.length; head++){
+        var cur = queue[head];
+        for (var i = 0; i < 4; i++){
+          var nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+          if (!inBounds(nx, ny) || dist[ny][nx] !== -1 || S.map[ny][nx] !== 0) continue;
+          dist[ny][nx] = dist[cur.y][cur.x] + 1;
+          queue.push({ x:nx, y:ny });
+        }
+      }
+      return dist;
+    }
+
     function enemiesAct(){
       var p = S.player;
+      var field = enemyDistField();
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
       for (var i = 0; i < S.enemies.length; i++){
         var e = S.enemies[i];
         var dist = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
@@ -1613,36 +1861,48 @@
         for (var m = 0; m < moves; m++){
           dist = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
           if (dist === 1){
-            if (!moved){
+            /* Pega quien no se ha movido. Y el enemigo RÁPIDO que
+               llega pegado con su primer paso usa el segundo paso
+               COMO el golpe (v2.15): antes, huir en línea recta te
+               hacía intocable — el perseguidor gastaba su turno en
+               llegar y nunca golpeaba, ni el murciélago con sus
+               dos pasos. El enemigo normal de 1 paso sigue sin
+               pegar el turno en que llega: pega desde el siguiente. */
+            if (!moved || (e.swift && m >= 1)){
               var d = dmgRoll(e.atk, p.def);
               var hpBefore = p.hp;
               p.hp -= d;
               wakeUI(); // recibir daño despierta la interfaz (v2.7)
               addFloat(p.x, p.y, '-' + d, '#ff8f93');
               sfx.hurt();
-              log(artEl(e) + e.name + ' te golpea por ' + d + ' de daño.', 'bad');
+              log(artEl(e) + e.name + ' te golpea: −' + d + ' PV.', 'bad');
               // Aviso de vida baja: solo al cruzar el umbral del 30%
               // (no en cada golpe posterior), y es mensaje importante.
+              // Sin pociones no se manda a beber ninguna (v2.15).
               if (p.hp > 0 && hpBefore > p.maxhp * 0.3 && p.hp <= p.maxhp * 0.3){
-                log('¡Vida baja! Te quedan ' + p.hp + ' PV de ' + p.maxhp + ': bebe una poción o busca curación.', 'bad', true);
+                log('¡Vida baja! ' + p.hp + '/' + p.maxhp + ' PV: ' +
+                    (p.potions > 0 ? 'bebe una poción.' : 'sin pociones: busca curación o baja a la tienda.'), 'bad', true);
               }
             }
             break;
           }
           if (!aware) break;
-          // paso codicioso hacia el jugador, evitando paredes y otros enemigos
-          var opts = [];
-          var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+          // Paso por el camino más corto (BFS): la vecina libre con
+          // menor distancia al jugador; nunca a través de paredes,
+          // de otro enemigo ni sobre el jugador.
+          var curD = field[e.y][e.x];
+          var bestStep = null, bestD = Infinity;
           for (var k = 0; k < 4; k++){
             var nx = e.x + dirs[k][0], ny = e.y + dirs[k][1];
             if (!inBounds(nx, ny) || S.map[ny][nx] === 1) continue;
             if (enemyAt(nx, ny)) continue;
             if (nx === p.x && ny === p.y) continue;
-            var nd = Math.abs(nx - p.x) + Math.abs(ny - p.y);
-            opts.push({ x:nx, y:ny, d:nd });
+            var nd = field[ny][nx];
+            if (nd === -1) continue;
+            if (curD !== -1 && nd >= curD) continue; // solo pasos que acercan de verdad
+            if (nd < bestD){ bestD = nd; bestStep = { x:nx, y:ny }; }
           }
-          opts.sort(function(a, b){ return a.d - b.d; });
-          if (opts.length && opts[0].d < dist){ e.x = opts[0].x; e.y = opts[0].y; moved = true; }
+          if (bestStep){ e.x = bestStep.x; e.y = bestStep.y; moved = true; }
           else break;
         }
       }
@@ -1651,7 +1911,7 @@
     function pickup(item){
       var p = S.player;
       S.items.splice(S.items.indexOf(item), 1);
-      if (item.type === 'gold'){ p.gold += item.amount; sfx.gold(); log('Recoges ' + item.amount + ' monedas de oro.', 'loot'); }
+      if (item.type === 'gold'){ p.gold += item.amount; sfx.gold(); log('Recoges ' + item.amount + ' de oro.', 'loot'); }
       else if (item.type === 'potion'){ p.potions++; sfx.potion(); log('Recoges una poción de vida.', 'good'); }
       else if (item.type === 'sword'){ p.atk += 2; sfx.chest(); log('¡Una espada mejor! Ataque +2 (ahora ' + p.atk + ').', 'loot'); }
       else if (item.type === 'shield'){ p.def += 1; sfx.chest(); log('¡Un escudo reforzado! Defensa +1 (ahora ' + p.def + ').', 'loot'); }
@@ -1678,19 +1938,19 @@
       var p = S.player;
       var roll = chestRoll(S.seed, S.floor, item.x, item.y);
       if (roll >= 0.82 && p.hp >= p.maxhp){
-        log('El cofre guarda una luz curativa, pero tu vida está llena: lo dejas cerrado para cuando la necesites.', 'good');
+        log('Cofre de curación: con la vida llena queda cerrado para luego.', 'good');
         return false;
       }
       S.items.splice(S.items.indexOf(item), 1);
       sfx.chest();
-      if (roll < 0.52){ var gBase = 16 + S.floor * 3; var g = ri(gBase, gBase + 6); p.gold += g; log('El cofre guarda ' + g + ' monedas de oro.', 'loot'); }
-      else if (roll < 0.64){ p.potions++; log('Dentro del cofre hay una poción de vida.', 'good'); }
-      else if (roll < 0.82){ p.atk += 1; log('El cofre guarda una espada afilada. Ataque +1.', 'loot'); }
+      if (roll < 0.52){ var gBase = 16 + S.floor * 3; var g = ri(gBase, gBase + 6); p.gold += g; log('El cofre guarda ' + g + ' de oro.', 'loot'); }
+      else if (roll < 0.64){ p.potions++; log('En el cofre hay una poción de vida.', 'good'); }
+      else if (roll < 0.82){ p.atk += 1; log('El cofre guarda una espada afilada: ataque +1.', 'loot'); }
       else {
         var heal = Math.ceil(p.maxhp * 0.3);
         var healed = Math.min(heal, p.maxhp - p.hp);
         p.hp += healed;
-        log('Una luz cálida sale del cofre: recuperas ' + healed + ' PV.', 'good');
+        log('Luz cálida del cofre: +' + healed + ' PV.', 'good');
       }
       return true;
     }
@@ -1706,7 +1966,7 @@
       var healed = p.hp - hpBefore;
       sfx.potion();
       addFloat(p.x, p.y, '+' + healed, '#57cc99');
-      log('Bebes una poción y recuperas ' + healed + ' PV (ahora ' + p.hp + '/' + p.maxhp + ').', 'good');
+      log('Poción: +' + healed + ' PV (ahora ' + p.hp + '/' + p.maxhp + ').', 'good');
       endTurn();
     }
 
@@ -1737,7 +1997,7 @@
       shopOpen = true;
       renderShop();
       document.getElementById('shop').hidden = false;
-      log('Un mercader te espera entre pisos con su carreta. Gasta tu oro o sigue bajando.', 'loot');
+      log('Un mercader te espera entre pisos. Gasta tu oro o sigue bajando.', 'loot');
       saveGame(); // bajar de piso también se guarda, con la tienda abierta (v2.11)
     }
     function closeShop(){
@@ -1813,27 +2073,29 @@
       draw();
     }
 
-    /* ---------- Desvanecimiento del HUD y el registro (v2.7) ----------
-       Si pasan ~3,5 s sin un motivo para mirar, el HUD y el registro
-       se desvanecen a ~13% (clase ui-idle en el body). A diferencia de
-       la v2.6, NO despiertan con cualquier toque, tecla, movimiento o
-       mensaje normal del registro: una vez desvanecidos, SOLO vuelven
-       a su opacidad normal (wakeUI: quita la clase al instante y
-       reinicia el contador) cuando
-         1) el jugador RECIBE DAÑO (en enemiesAct),
-         2) aparece un mensaje IMPORTANTE en el registro (log con el
-            tercer argumento en true: subida de nivel, aviso de élite
-            o de jefe, aviso de vida baja, muerte), o
-         3) se usa el botón 👁.
-       Al entrar en partida (nueva partida, bajar de piso, salir de
-       la pausa o del menú) el contador también arranca de cero, para
-       que la interfaz no se desvanezca nada más volver al tablero.
-       Seguridad: con la vida baja (30% o menos de la vida máxima) la
-       interfaz NO se desvanece nunca, para que la vida esté siempre
-       visible en el peligro. Fuera de partida (menú, pausa, tienda,
-       muerte) tampoco hay desvanecimiento: playing() es falso y el
-       vigilante mantiene la clase quitada. */
+    /* ---------- Desvanecimiento del HUD y el registro ----------
+       Reglas desde la v2.15 (antes, v2.7, se apagaban a los ~3,5 s
+       aunque estuvieras QUIETO pensando, y ni el ratón los
+       despertaba: no se podía leer la vida ni el combate):
+         - El HUD y el registro SOLO se desvanecen (clase ui-idle,
+           ~13%) mientras el jugador ESTÁ EN MOVIMIENTO: ruta
+           automática en curso, cola de entrada trabajando o un
+           turno ejecutado hace menos de ~1 s, y solo si ese
+           movimiento lleva ya ~3,5 s sin un despertar (lastWake).
+         - Quieto, la interfaz se ve ENTERA siempre: al parar, el
+           vigilante quita la clase en su siguiente pasada.
+         - Despiertan al instante (wakeUI) al recibir daño, con un
+           mensaje importante del registro, con el botón 👁, con
+           CUALQUIER TECLA y con el ratón ENCIMA del HUD o del
+           registro (uiHover, por coordenadas: ambos dejan pasar
+           los toques al tablero y no reciben eventos propios).
+         - Empezar a moverse desde el reposo también despierta
+           (endTurn): un paso suelto nunca apaga la interfaz.
+         - Con la vida baja (≤30%) no se desvanecen nunca, y fuera
+           de partida (menú, pausa, tienda, muerte) tampoco. */
     var lastWake = Date.now();
+    var lastActionAt = 0; // último turno ejecutado (endTurn)
+    var uiHover = false;  // ratón sobre el HUD o el registro
     function wakeUI(){
       lastWake = Date.now();
       document.body.classList.remove('ui-idle');
@@ -1842,28 +2104,42 @@
       return !!(S && S.player && S.player.maxhp > 0 && S.player.hp <= S.player.maxhp * 0.3);
     }
     setInterval(function(){
-      var idle = playing() && !lowHP() && (Date.now() - lastWake >= 3500);
+      var moving = !!autoRoute || inputQueue.length > 0 || !!inputTimer ||
+                   (Date.now() - lastActionAt < 1000);
+      var idle = playing() && !lowHP() && moving && !uiHover &&
+                 (Date.now() - lastWake >= 3500);
       document.body.classList.toggle('ui-idle', idle);
     }, 400);
+    // El ratón sobre el HUD o el registro despierta la interfaz:
+    // se comprueba por coordenadas porque ambos elementos dejan
+    // pasar los eventos al tablero (pointer-events: none).
+    var hudEl = document.querySelector('.hud');
+    var logBoxEl = document.querySelector('.log');
+    window.addEventListener('mousemove', function(ev){
+      var over = false;
+      var els = [hudEl, logBoxEl];
+      for (var i = 0; i < els.length; i++){
+        if (!els[i]) continue;
+        var r = els[i].getBoundingClientRect();
+        if (ev.clientX >= r.left && ev.clientX <= r.right &&
+            ev.clientY >= r.top && ev.clientY <= r.bottom){ over = true; break; }
+      }
+      uiHover = over;
+      if (over) wakeUI();
+    });
 
     /* ---------- Registro de mensajes ---------- */
     var logEl = document.getElementById('log-list');
-    var LOG_MAX_LINES = 5; // líneas visuales del registro (v2.14)
-    /* Deja el registro en como mucho 5 mensajes y 5 líneas visuales:
-       si los mensajes largos ocupan varias líneas cada uno, retira
-       los más viejos hasta que todo lo que queda quepa ENTERO en
-       las 5 líneas, sin ninguna línea cortada a la mitad. */
+    var LOG_MAX = 5; // mensajes (entradas) visibles del registro (v2.15)
+    /* El registro guarda las últimas 5 ENTRADAS, por mensaje y no
+       por línea visual (v2.15): antes un mensaje largo que ocupaba
+       dos líneas expulsaba a otro entero y en pelea real solo se
+       veían 2–3 avisos. Las frases de combate se acortaron para
+       que casi todas quepan en una línea, y la caja da aire para
+       5 entradas con algún salto de línea suelto. */
     function pruneLog(){
       if (!logEl) return;
-      while (logEl.children.length > LOG_MAX_LINES) logEl.removeChild(logEl.lastChild);
-      if (!logEl.firstChild) return;
-      var lh = 0;
-      try{ lh = parseFloat(window.getComputedStyle(logEl.firstChild).lineHeight) || 0; }catch(e){ lh = 0; }
-      if (lh > 0){
-        while (logEl.children.length > 1 && logEl.scrollHeight > lh * LOG_MAX_LINES + 1){
-          logEl.removeChild(logEl.lastChild);
-        }
-      }
+      while (logEl.children.length > LOG_MAX) logEl.removeChild(logEl.lastChild);
     }
     function log(msg, cls, important){
       // Solo los mensajes importantes despiertan la interfaz (v2.7);
@@ -1903,16 +2179,20 @@
     /* ---------- Dibujo ---------- */
     var tile = 24;
     /* El canvas llena todo el viewport en cualquier dispositivo.
-       Dos modos de vista:
-       - Mapa completo: si el mapa entero (40×28) cabe con casillas de
-         tamaño razonable (≥24 px), se muestra completo y sin cámara
-         (pantallas grandes, típico en PC).
-       - Cámara por ventana: cuando el mapa no cabe (celular y pantallas
-         chicas), la ventana es la que quepa según la orientación y el
-         tamaño —en vertical ~11 de ancho; en horizontal, más ancha que
-         alta— y va centrada en el jugador, siguiéndolo al moverse.
-       En ambos modos la vista se centra en la pantalla con márgenes
-       oscuros si sobra espacio. */
+       Modos de vista (v2.15, botón «Vista» y preferencia guardada):
+       - Seguidora con zoom: en pantallas grandes, una ventana de
+         casillas GRANDES (~52–64 px) centrada en el jugador, que lo
+         sigue al moverse; los números de vida de los enemigos se
+         leen sin esfuerzo. Es la vista por defecto en PC, donde el
+         mapa entero salía como una franja diminuta en un mar negro.
+       - Mapa completo: el mapa entero (40×28) de un vistazo, si
+         cabe con casillas legibles (≥20 px); en pantallas donde no
+         cabe, el botón no fuerza nada y manda la ventana.
+       - En pantallas chicas (el mapa entero no cabe a ≥24 px) la
+         ventana es la que quepa según la orientación —en vertical
+         ~11 casillas de ancho— centrada en el jugador, como siempre.
+       En todos los modos la vista se centra en la pantalla con
+       márgenes oscuros si sobra espacio. */
     var viewW = W, viewH = H, camX = 0, camY = 0;
     var offX = 0, offY = 0, viewPxW = 0, viewPxH = 0;
     var fullMap = false; // true cuando se ve el mapa entero, sin cámara
@@ -1925,11 +2205,19 @@
       var vw = window.innerWidth, vh = window.innerHeight;
       viewPxW = vw; viewPxH = vh;
       var fullTile = Math.min(vw / W, vh / H);
-      if (fullTile >= 24){
-        // El mapa entero cabe con casillas razonables: vista completa
+      if (viewMode === 'full' && fullTile >= 20){
+        // Mapa completo pedido por el jugador y legible: sin cámara
         fullMap = true;
         viewW = W; viewH = H;
         tile = Math.min(fullTile, 64);
+      } else if (fullTile >= 24){
+        // Pantalla grande, vista seguidora con zoom (v2.15):
+        // ventana de casillas grandes centrada en el jugador.
+        fullMap = false;
+        var tz = Math.max(44, Math.min(64, Math.floor(Math.min(vw, vh) / 15)));
+        viewW = Math.max(5, Math.min(W, Math.floor(vw / tz)));
+        viewH = Math.max(5, Math.min(H, Math.floor(vh / tz)));
+        tile = Math.min(vw / viewW, vh / viewH);
       } else {
         // No cabe: cámara por ventana centrada en el jugador
         fullMap = false;
@@ -2004,7 +2292,8 @@
           ctx.lineWidth = 1;
           ctx.strokeRect(px + .5, py + .5, tile - 1, tile - 1);
           if (isCorr && isDoorway(x, y)){
-            // Puerta (v2.14): marco completo y claro donde el pasillo
+            // Puerta (v2.14, solo donde computeDoors la marcó en
+            // v2.15): marco completo y claro donde el pasillo
             // desemboca en una sala — dintel y jambas de piedra clara
             // a todo lo alto, umbral de madera cálida abajo y herrajes
             // dorados — para que se lea como puerta de un vistazo y no
@@ -2097,45 +2386,59 @@
       ctx.restore();
     }
 
-    // Casilla de pasillo que desemboca en una sala (suelo que no es
-    // de pasillo en alguna dirección): ahí se dibuja el arco.
+    // Puerta: solo las casillas calculadas al generar el piso
+    // (S.doors, v2.15). El dibujo ya respeta lo explorado: la
+    // casilla no se pinta si no está en S.seen, así que ningún
+    // marco dorado asoma en zonas sin visitar.
     function isDoorway(x, y){
-      if (!S.corridors) return false;
-      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
-      for (var i = 0; i < 4; i++){
-        var nx = x + dirs[i][0], ny = y + dirs[i][1];
-        if (!inBounds(nx, ny) || S.map[ny][nx] !== 0) continue;
-        if (!S.corridors[nx + ',' + ny]) return true;
-      }
-      return false;
+      return !!(S.doors && S.doors[x + ',' + y]);
     }
 
     function drawStairs(px, py, lit){
+      /* Escaleras que se leen como ESCALERAS (v2.15): cuatro
+         peldaños de piedra que bajan de izquierda a derecha hacia
+         un hueco oscuro, con baranda diagonal y flecha cálida de
+         bajada. Antes era un bloque morado con un triángulo y se
+         confundía con un portal o con un enemigo. */
       ctx.save();
       if (!lit) ctx.globalAlpha = 0.85;
-      ctx.fillStyle = '#0a0714'; rr(px + 2, py + 2, tile - 4, tile - 4, 3); ctx.fill();
-      ctx.fillStyle = '#8e7cf0';
-      for (var s = 0; s < 3; s++){
-        ctx.fillRect(px + 4 + s * 2, py + tile * 0.28 + s * tile * 0.2, tile - 8 - s * 4, Math.max(2, tile * 0.12));
+      // Hueco de la escalera: fondo casi negro con marco de piedra
+      ctx.fillStyle = '#060510'; rr(px + 2, py + 2, tile - 4, tile - 4, 3); ctx.fill();
+      ctx.strokeStyle = '#5a4a86'; ctx.lineWidth = Math.max(1, tile * 0.045);
+      rr(px + 2, py + 2, tile - 4, tile - 4, 3); ctx.stroke();
+      // Peldaños: cada uno más abajo y más metido a la derecha;
+      // cara superior clara (luz de la antorcha) y frente oscuro.
+      for (var s = 0; s < 4; s++){
+        var sx = px + tile * (0.10 + s * 0.15);
+        var sy = py + tile * (0.16 + s * 0.19);
+        var sw = tile * (0.86 - s * 0.15);
+        var sh = Math.max(2, tile * 0.11);
+        ctx.fillStyle = '#241d3d';
+        ctx.fillRect(sx, sy + sh, sw, Math.max(2, tile * 0.08)); // frente en sombra
+        ctx.fillStyle = s % 2 ? '#9a8bc7' : '#b3a6dd';
+        ctx.fillRect(sx, sy, sw, sh); // huella iluminada
+        ctx.fillStyle = 'rgba(255,240,200,0.5)';
+        ctx.fillRect(sx, sy, sw, Math.max(1, tile * 0.03)); // filo de luz
       }
-      ctx.fillStyle = '#c3b6ff';
+      // Baranda diagonal siguiendo la bajada
+      ctx.strokeStyle = '#d6bc82'; ctx.lineWidth = Math.max(1.5, tile * 0.05);
       ctx.beginPath();
-      ctx.moveTo(px + tile * .5, py + tile * .12);
-      ctx.lineTo(px + tile * .68, py + tile * .3);
-      ctx.lineTo(px + tile * .32, py + tile * .3);
+      ctx.moveTo(px + tile * 0.08, py + tile * 0.10);
+      ctx.lineTo(px + tile * 0.62, py + tile * 0.86);
+      ctx.stroke();
+      // Flecha de bajada en la esquina, ámbar y pequeña
+      ctx.fillStyle = '#ffd94d';
+      ctx.beginPath();
+      ctx.moveTo(px + tile * 0.86, py + tile * 0.97);
+      ctx.lineTo(px + tile * 0.74, py + tile * 0.80);
+      ctx.lineTo(px + tile * 0.98, py + tile * 0.80);
       ctx.closePath(); ctx.fill();
       if (!lit){
-        // Ya descubiertas pero fuera de la luz: marca reconocible en
-        // lo explorado — marco arcano y flecha dorada hacia abajo.
+        // Ya descubiertas pero fuera de la luz: marco arcano para
+        // seguir reconociéndolas en lo explorado.
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#c3b6ff'; ctx.lineWidth = 2;
         rr(px + 1, py + 1, tile - 2, tile - 2, 4); ctx.stroke();
-        ctx.fillStyle = '#ffd94d';
-        ctx.beginPath();
-        ctx.moveTo(px + tile * .5, py + tile * .94);
-        ctx.lineTo(px + tile * .36, py + tile * .76);
-        ctx.lineTo(px + tile * .64, py + tile * .76);
-        ctx.closePath(); ctx.fill();
       }
       ctx.restore();
     }
@@ -2208,10 +2511,24 @@
         ctx.translate(-px, -py);
       }
       var c = tile / 2;
+      // Halo cálido (v2.15): el cofre se distingue de un vistazo
+      // de las pilas de oro del suelo, con las que se confundía.
+      ctx.fillStyle = 'rgba(240,180,41,0.20)';
+      ctx.beginPath(); ctx.ellipse(px + c, py + tile*.52, tile*.48, tile*.42, 0, 0, 7); ctx.fill();
       ctx.fillStyle = '#8a5a2b'; rr(px + tile*.14, py + tile*.3, tile*.72, tile*.48, 3); ctx.fill();
       ctx.fillStyle = '#a06a35'; rr(px + tile*.14, py + tile*.2, tile*.72, tile*.2, 4); ctx.fill();
+      // Bandas doradas en los bordes de la tapa y la caja
+      ctx.fillStyle = '#ffd94d';
+      ctx.fillRect(px + tile*.14, py + tile*.3, tile*.07, tile*.48);
+      ctx.fillRect(px + tile*.79, py + tile*.3, tile*.07, tile*.48);
+      ctx.fillRect(px + tile*.14, py + tile*.37, tile*.72, tile*.05);
+      // Cerradura con gema brillante en el centro
       ctx.fillStyle = '#ffd94d'; ctx.fillRect(px + c - tile*.07, py + tile*.36, tile*.14, tile*.18);
-      ctx.fillStyle = '#7c4d08'; ctx.beginPath(); ctx.arc(px + c, py + tile*.44, tile*.035, 0, 7); ctx.fill();
+      ctx.fillStyle = '#e5484d'; ctx.beginPath(); ctx.arc(px + c, py + tile*.42, tile*.045, 0, 7); ctx.fill();
+      ctx.fillStyle = '#7c4d08'; ctx.beginPath(); ctx.arc(px + c, py + tile*.48, tile*.03, 0, 7); ctx.fill();
+      // Destello en la esquina de la tapa
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.arc(px + tile*.26, py + tile*.27, tile*.028, 0, 7); ctx.fill();
       ctx.restore();
     }
 
@@ -2682,6 +2999,21 @@
         else lockLand();
       }catch(e){ /* fullscreen no disponible: el juego sigue igual */ }
     }
+    /* Botón «🔍 Vista» (v2.15): alterna entre la cámara seguidora
+       con zoom y el mapa completo, y la elección se guarda como
+       preferencia (su propia clave, como el sonido). En pantallas
+       donde el mapa entero no cabe legible, fitCanvas mantiene la
+       ventana aunque la preferencia diga «mapa completo». */
+    function refreshViewHint(){
+      document.getElementById('view-hint').textContent =
+        viewMode === 'full' ? 'mapa completo' : 'cerca · sígueme';
+    }
+    document.getElementById('btn-view').addEventListener('click', function(){
+      viewMode = (viewMode === 'full') ? 'follow' : 'full';
+      saveViewPref();
+      refreshViewHint();
+      fitCanvas();
+    });
     document.getElementById('btn-fs').addEventListener('click', toggleFullscreen);
     document.getElementById('menu-fs').addEventListener('click', toggleFullscreen);
     document.addEventListener('fullscreenchange', function(){
@@ -2701,6 +3033,7 @@
     document.getElementById('shop-btn').addEventListener('click', closeShop);
 
     document.addEventListener('keydown', function(ev){
+      wakeUI(); // cualquier tecla despierta la interfaz (v2.15)
       var k = ev.key;
       // Con un botón enfocado, Espacio/Enter lo activan a él (click
       // nativo): no ejecutar además la acción de teclado, o un solo
@@ -2766,6 +3099,7 @@
     fitCanvas();
     // La pista del botón de sonido refleja el estado restaurado (v2.12)
     document.getElementById('sound-hint').textContent = soundOn ? 'activado' : 'silenciado';
+    refreshViewHint(); // la pista de vista refleja la preferencia restaurada (v2.15)
     // Si hay una partida guardada válida (v2.11), se restaura tal cual
     // detrás del menú principal, que ofrecerá «Continuar»; si el
     // guardado es de otra versión de formato o está corrupto,
