@@ -137,6 +137,7 @@
         transition:width .25s ease;
       }
       .xpbar{ height:5px; border-radius:99px; background:#00000055; margin-top:5px; overflow:hidden; }
+      .xp-num{ font-size:.72rem; font-weight:600; color:var(--ink-dim); white-space:nowrap; }
       .xpbar > i{ display:block; height:100%; background:linear-gradient(90deg, var(--arcane), #c3b6ff); transition:width .25s ease; }
 
       /* ---------- Tablero (pantalla completa) ---------- */
@@ -148,11 +149,13 @@
 
       /* ---------- Registro (superpuesto en una esquina, semitransparente) ---------- */
       .log{
-        /* El registro muestra hasta 3 líneas COMPLETAS: cada línea
-           ocupa justo la altura de línea exacta (--log-line) y la
-           lista crece solo hasta 3 líneas, así ninguna queda cortada
-           a la mitad en ningún tamaño ni orientación. Sin scroll: el
-           registro tiene pointer-events:none y no se puede desplazar. */
+        /* El registro muestra hasta 5 líneas COMPLETAS (v2.14): cada
+           línea ocupa justo la altura de línea exacta (--log-line) y
+           la lista crece solo hasta 5 líneas; pruneLog() retira los
+           mensajes viejos que no quepan enteros, así ninguna línea
+           queda cortada a la mitad en ningún tamaño ni orientación.
+           Sin scroll: el registro tiene pointer-events:none y no se
+           puede desplazar. */
         --log-fs:.98rem;
         --log-line:1.323rem; /* .98rem × 1.35 */
         position:fixed; z-index:20;
@@ -161,7 +164,7 @@
         /* La caja abraza su contenido: el ancho lo marca la línea más
            larga (con tope) y el alto, el número de mensajes que haya;
            sin área vacía que tape el tablero. */
-        width:fit-content; max-width:min(350px, 64vw);
+        width:fit-content; max-width:min(380px, 72vw);
         padding:8px 12px;
         background:rgba(20, 16, 30, 0.5);
         backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
@@ -176,9 +179,9 @@
       .log-meta code{ color:var(--amber); font-family:ui-monospace, Menlo, monospace; font-size:.78rem; }
       .log ul{
         list-style:none; margin:0; padding:0;
-        /* Alto según los mensajes presentes (1, 2 o 3 líneas), nunca
-           más de 3: la caja crece con el registro, no al revés. */
-        height:auto; max-height:calc(var(--log-line) * 3); overflow:hidden;
+        /* Alto según los mensajes presentes, nunca más de 5 líneas:
+           la caja crece con el registro, no al revés. */
+        height:auto; max-height:calc(var(--log-line) * 5); overflow:hidden;
       }
       .log li{ padding:0; font-size:var(--log-fs); line-height:var(--log-line); color:var(--ink-dim); }
       .log li:first-child{ color:var(--ink); }
@@ -215,7 +218,7 @@
         touch-action:manipulation;
         pointer-events:auto;
       }
-      .dpad button{ font-size:1.25rem; line-height:1; }
+      .dpad button{ font-size:1.25rem; line-height:1; touch-action:none; }
       .dpad button:active, .actions button:active{ transform:translateY(2px); box-shadow:0 2px 0 #0a0714; }
       .dpad .up{ grid-area:1/2; } .dpad .left{ grid-area:2/1; }
       .dpad .wait{ grid-area:2/2; font-size:.95rem; color:var(--amber); }
@@ -396,6 +399,7 @@
         .stat{ padding:3px 5px 4px; border-radius:10px; }
         .stat .k{ font-size:.47rem; letter-spacing:.03em; }
         .stat .v{ font-size:.78rem; }
+        .xp-num{ font-size:.6rem; }
         .hpbar{ height:6px; margin-top:3px; }
         .xpbar{ height:4px; margin-top:3px; }
         #btn-pause{ width:32px; font-size:.8rem; border-radius:10px; }
@@ -447,7 +451,7 @@
         </div>
         <div class="stat">
           <span class="k">Nivel</span>
-          <span class="v" id="hud-lv">1</span>
+          <span class="v" id="hud-lv">1</span> <span class="xp-num" id="hud-xp">XP 0/30</span>
           <div class="xpbar"><i id="hud-xpbar" style="width:0%"></i></div>
         </div>
         <div class="stat floor">
@@ -532,7 +536,7 @@
         </div>
         <div class="actions">
           <button type="button" class="btn-potion" id="btn-potion">
-            <span>Beber poción</span><span class="hint" id="potion-hint">cura 40% · tecla Q</span>
+            <span id="potion-label">Poción · +9 PV</span><span class="hint" id="potion-hint">te quedan 1 · tecla Q</span>
           </button>
           <button type="button" id="btn-sound">
             <span>Sonido</span><span class="hint" id="sound-hint">activado</span>
@@ -568,8 +572,10 @@
             pega primero o busca posición, porque quien te alcanza no golpea hasta el turno siguiente.
             En el teclado: <kbd>←↑↓→</kbd> o <kbd>WASD</kbd> para moverte, <kbd>Q</kbd> poción,
             <kbd>Espacio</kbd> esperar, <kbd>Esc</kbd> o <kbd>P</kbd> pausa. En el cel también puedes
-            tocar una casilla vecina para ir hacia ella; la vista se centra en tu personaje
-            y lo sigue al moverse.</p>
+            tocar una casilla vecina para moverte o atacar, o tocar una casilla
+            <b>ya explorada</b> para ir hacia ella por ruta automática (se detiene
+            si un enemigo se pone al lado; cualquier toque o tecla la cancela);
+            la vista se centra en tu personaje y lo sigue al moverse.</p>
           </div>
           <p class="sub">Muévete con las flechas, WASD o el mando en pantalla. Choca contra un monstruo para atacarlo.</p>
           <p class="game-version" aria-label="Versión del juego"></p>
@@ -591,7 +597,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.13';
+    var GAME_VERSION = 'v2.14';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -914,6 +920,9 @@
     var shopOpen = false; // tienda entre pisos abierta: el juego se pausa
     var paused = false;   // menú de pausa abierto: el juego se congela
     var menuOpen = true;  // menú principal visible (así abre el juego)
+    var autoRoute = null; // ruta automática en curso {x,y,tx,ty,timer} (v2.14)
+    var inputQueue = [];  // cola de acciones tecleadas/tocadas (v2.14)
+    var inputTimer = null; // temporizador que drena la cola paso a paso
 
     /* ---------- Guardado automático (v2.11) ----------
        La partida se guarda sola en el navegador (localStorage) turno
@@ -1096,6 +1105,7 @@
           logEl.appendChild(li);
         }
       }
+      pruneLog(); // un guardado viejo puede traer más líneas de las que caben (v2.14)
     }
 
     /* f: género femenino para los textos («a la», «La…»).
@@ -1113,6 +1123,7 @@
     var BOSS = { kind:'boss', name:'Señor de la Mazmorra', hp:55, atk:12, def:3, xp:120, gold:[40,80] };
 
     function newGame(){
+      stopAutoRoute(); clearInputQueue();
       clearSave(); // partida nueva: el guardado anterior se borra (v2.11)
       var seed = Math.floor(Math.random() * 900000) + 100000;
       rng = RNG(seed);
@@ -1147,6 +1158,7 @@
 
     /* ---------- Generación procedural del piso ---------- */
     function genFloor(){
+      stopAutoRoute(); clearInputQueue(); // piso nuevo: nada de rutas del anterior
       var map = [], seen = [], vis = [], x, y;
       for (y = 0; y < H; y++){
         map.push(new Array(W).fill(1));   // 1 = pared, 0 = suelo
@@ -1322,6 +1334,49 @@
     // el jugador sigue vivo y ningún panel está abierto: ni la tienda,
     // ni la pausa, ni el menú principal.
     function playing(){ return !!S && S.started && !S.over && !shopOpen && !paused && !menuOpen; }
+
+    /* ---------- Cola de entrada (v2.14) ----------
+       Al teclear o tocar rápido, cada paso se ENCOLA y se ejecuta en
+       orden, uno cada ~60 ms: ningún paso se pierde por llegar
+       mientras el anterior aún se está resolviendo/dibujando, y el
+       personaje avanza paso a paso en vez de teletransportarse. La
+       primera acción de la cola se ejecuta al instante (respuesta
+       inmediata); las siguientes salen del temporizador. Solo se
+       recorta la repetición automática al mantener la tecla pulsada
+       (ev.repeat con la cola ya cargada), para que el héroe no siga
+       andando solo mucho después de soltarla; los toques y teclas
+       sueltos nunca se descartan (tope amplio de 64). Cualquier
+       acción manual cancela la ruta automática, y si un paso abre la
+       tienda, la pausa o la muerte, el resto de la cola se descarta
+       en vez de ejecutarse a ciegas en el panel siguiente. */
+    function clearInputQueue(){
+      inputQueue.length = 0;
+      if (inputTimer){ clearTimeout(inputTimer); inputTimer = null; }
+    }
+    function enqueueAction(action, isRepeat){
+      stopAutoRoute(); // lo manual manda sobre la ruta automática
+      if (isRepeat && inputQueue.length >= 3) return false;
+      if (inputQueue.length >= 64) return false;
+      inputQueue.push(action);
+      processInputQueue();
+      return true;
+    }
+    function enqueueMove(dx, dy, isRepeat){
+      return enqueueAction(function(){ tryMove(dx, dy); }, isRepeat);
+    }
+    function processInputQueue(){
+      if (inputTimer || !inputQueue.length) return;
+      if (!playing()){ clearInputQueue(); return; }
+      var action = inputQueue.shift();
+      action();
+      if (!playing()){ clearInputQueue(); return; }
+      // Enfriamiento tras CADA acción, aunque la cola quede vacía en
+      // este instante: las teclas/toques que lleguen en los próximos
+      // 60 ms se encolan y salen paso a paso, en orden, en vez de
+      // ejecutarse todos de golpe o perderse.
+      inputTimer = setTimeout(function(){ inputTimer = null; processInputQueue(); }, 60);
+    }
+
     function tryMove(dx, dy){
       if (!playing()) return;
       var p = S.player;
@@ -1330,7 +1385,13 @@
       var foe = enemyAt(nx, ny);
       if (foe){ playerAttack(foe); endTurn(); return; }
       var item = itemAt(nx, ny);
-      if (item && item.type === 'chest'){ openChest(item); endTurn(); return; }
+      if (item && item.type === 'chest'){
+        // Si el cofre no se consume (curación con la vida llena,
+        // v2.14), no gasta turno: queda cerrado para luego.
+        if (openChest(item)) endTurn();
+        else { updateHUD(); draw(); saveGame(); }
+        return;
+      }
       if (S.map[ny][nx] === 1) return; // pared: no gasta turno
       p.x = nx; p.y = ny;
       sfx.step();
@@ -1349,6 +1410,151 @@
       updateHUD(); draw();
       if (S.player.hp <= 0) gameOver(); // morir borra el guardado (v2.11)
       else saveGame(); // guardado automático, turno a turno (v2.11)
+    }
+
+    /* ---------- Ruta automática al tocar lo explorado (v2.14) ----------
+       Tocar una casilla ya explorada traza una ruta BFS solo por
+       casillas exploradas y transitables (nunca por niebla, paredes,
+       enemigos ni cofres, y sin pisar las escaleras salvo que sean
+       el destino) y la recorre paso a paso, un turno por paso, con
+       el mismo tryMove de siempre (recoge objetos y guarda turno a
+       turno). La ruta se recalcula en cada paso con lo ya explorado,
+       así rodea a un enemigo que se cruce si hay otro camino
+       conocido. Se detiene al llegar, si un enemigo queda adyacente
+       (ortogonal, el que puede golpear), si deja de haber camino
+       explorado o si el jugador toca/teclea cualquier acción. Si el
+       destino lo ocupa un enemigo o un cofre, la ruta va a la
+       casilla libre vecina más cercana y ahí se detiene, sin atacar
+       ni abrir nada por su cuenta. */
+    function findPath(sx, sy, tx, ty, passable){
+      if (sx === tx && sy === ty) return [];
+      var prev = {}, seenKey = {}, queue = [{ x:sx, y:sy }];
+      seenKey[sx + ',' + sy] = true;
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (var head = 0; head < queue.length; head++){
+        var cur = queue[head];
+        for (var i = 0; i < 4; i++){
+          var nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+          var key = nx + ',' + ny;
+          if (seenKey[key] || !inBounds(nx, ny) || !passable(nx, ny)) continue;
+          seenKey[key] = true;
+          prev[key] = cur;
+          if (nx === tx && ny === ty){
+            var path = [], node = { x:tx, y:ty };
+            while (!(node.x === sx && node.y === sy)){
+              path.unshift(node);
+              node = prev[node.x + ',' + node.y];
+            }
+            return path;
+          }
+          queue.push({ x:nx, y:ny });
+        }
+      }
+      return null;
+    }
+    function routePassable(x, y, tx, ty){
+      if (!inBounds(x, y) || !S.seen[y][x] || S.map[y][x] === 1) return false;
+      if (enemyAt(x, y)) return false; // nunca atravesar enemigos
+      var item = itemAt(x, y);
+      if (item && item.type === 'chest') return false; // el cofre se abre a mano
+      if (S.stairs.x === x && S.stairs.y === y && !(tx === x && ty === y)) return false;
+      return true;
+    }
+    function enemyAdjacentToPlayer(){
+      var p = S.player;
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+      for (var i = 0; i < 4; i++){
+        if (enemyAt(p.x + dirs[i][0], p.y + dirs[i][1])) return true;
+      }
+      return false;
+    }
+    function stopAutoRoute(){
+      if (autoRoute && autoRoute.timer) clearInterval(autoRoute.timer);
+      autoRoute = null;
+    }
+    function startAutoRoute(tx, ty){
+      if (!playing()) return false;
+      clearInputQueue();
+      stopAutoRoute();
+      if (!inBounds(tx, ty) || !S.seen[ty][tx] || S.map[ty][tx] === 1){
+        log('Ahí no puedes ir: casilla sin explorar o pared.');
+        return false;
+      }
+      var p = S.player;
+      var destItem = itemAt(tx, ty);
+      var targets = [{ x:tx, y:ty }];
+      if (enemyAt(tx, ty) || (destItem && destItem.type === 'chest')){
+        // Destino ocupado: ir a la vecina libre explorada más cercana
+        targets = [];
+        var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        for (var i = 0; i < 4; i++){
+          var ax = tx + dirs[i][0], ay = ty + dirs[i][1];
+          if (routePassable(ax, ay, tx, ty)) targets.push({ x:ax, y:ay });
+        }
+      }
+      var best = null, bestTarget = null;
+      for (var t = 0; t < targets.length; t++){
+        var tg = targets[t];
+        if (!routePassable(tg.x, tg.y, tg.x, tg.y) && !(tg.x === p.x && tg.y === p.y)) continue;
+        var path = findPath(p.x, p.y, tg.x, tg.y, (function(gx, gy){
+          return function(x, y){ return routePassable(x, y, gx, gy); };
+        })(tg.x, tg.y));
+        if (path && (!best || path.length < best.length)){ best = path; bestTarget = tg; }
+      }
+      if (!best || !best.length){
+        log('No hay ruta explorada hasta ahí.');
+        return false;
+      }
+      if (enemyAdjacentToPlayer()){
+        log('Hay un enemigo al lado: ruta cancelada.', 'bad');
+        return false;
+      }
+      autoRoute = { x:tx, y:ty, tx:bestTarget.x, ty:bestTarget.y, timer:null };
+      log('Ruta automática hacia la casilla marcada. Toca o teclea para cancelarla.');
+      autoRoute.timer = setInterval(stepAutoRoute, 160);
+      stepAutoRoute(); // primer paso al instante
+      return true;
+    }
+    function stepAutoRoute(){
+      if (!autoRoute) return;
+      if (!playing()){ stopAutoRoute(); return; }
+      var p = S.player;
+      var gx = autoRoute.tx, gy = autoRoute.ty;
+      if (p.x === gx && p.y === gy){ stopAutoRoute(); draw(); return; }
+      if (enemyAdjacentToPlayer()){
+        stopAutoRoute();
+        log('Ruta detenida: un enemigo está al lado.', 'bad');
+        draw();
+        return;
+      }
+      var path = findPath(p.x, p.y, gx, gy, function(x, y){ return routePassable(x, y, gx, gy); });
+      if (!path || !path.length){
+        stopAutoRoute();
+        log('Ruta interrumpida: ya no hay camino explorado hasta ahí.');
+        draw();
+        return;
+      }
+      var next = path[0];
+      if (enemyAt(next.x, next.y)){ // doble seguro: jamás atropellar/atacar en ruta
+        stopAutoRoute();
+        log('Ruta detenida: un enemigo bloquea el paso.', 'bad');
+        draw();
+        return;
+      }
+      tryMove(next.x - p.x, next.y - p.y);
+      if (!autoRoute) return; // bajar de piso/tienda/muerte ya la canceló
+      if (!playing()){ stopAutoRoute(); return; }
+      if (p.x === gx && p.y === gy){
+        stopAutoRoute();
+        log('Has llegado.');
+        draw();
+        return;
+      }
+      if (enemyAdjacentToPlayer()){
+        stopAutoRoute();
+        log('Ruta detenida: un enemigo está al lado.', 'bad');
+        draw();
+      }
     }
 
     function dmgRoll(atk, def){
@@ -1451,15 +1657,42 @@
       else if (item.type === 'shield'){ p.def += 1; sfx.chest(); log('¡Un escudo reforzado! Defensa +1 (ahora ' + p.def + ').', 'loot'); }
     }
 
+    /* Contenido del cofre (v2.14): fijo para cada cofre, derivado de
+       la semilla, el piso y su casilla (hash), no de una tirada al
+       abrirlo. Así, si guarda curación y tu vida está llena, el
+       cofre NO se gasta: queda cerrado con la misma curación para
+       cuando la necesites, sin poder «retirar» chocando contra él
+       hasta que salga otra cosa, y sin cambiar el formato de
+       guardado (no hay ningún campo nuevo que guardar). El resto de
+       contenidos (oro, poción, ataque) siempre tiene efecto, así
+       que esos cofres se abren y se consumen como siempre. */
+    function chestRoll(seed, floor, x, y){
+      var h = (seed >>> 0) ^ Math.imul(floor + 1, 0x9E3779B1) ^
+              Math.imul(x + 1, 0x85EBCA6B) ^ Math.imul(y + 1, 0xC2B2AE35);
+      h = Math.imul(h ^ (h >>> 13), 0x27D4EB2F);
+      h ^= h >>> 15;
+      return (h >>> 0) / 4294967296;
+    }
+    // Devuelve true si el cofre se consumió, false si quedó cerrado.
     function openChest(item){
       var p = S.player;
+      var roll = chestRoll(S.seed, S.floor, item.x, item.y);
+      if (roll >= 0.82 && p.hp >= p.maxhp){
+        log('El cofre guarda una luz curativa, pero tu vida está llena: lo dejas cerrado para cuando la necesites.', 'good');
+        return false;
+      }
       S.items.splice(S.items.indexOf(item), 1);
       sfx.chest();
-      var roll = rng();
       if (roll < 0.52){ var gBase = 16 + S.floor * 3; var g = ri(gBase, gBase + 6); p.gold += g; log('El cofre guarda ' + g + ' monedas de oro.', 'loot'); }
       else if (roll < 0.64){ p.potions++; log('Dentro del cofre hay una poción de vida.', 'good'); }
       else if (roll < 0.82){ p.atk += 1; log('El cofre guarda una espada afilada. Ataque +1.', 'loot'); }
-      else { var heal = Math.ceil(p.maxhp * 0.3); p.hp = Math.min(p.maxhp, p.hp + heal); log('Una luz cálida sale del cofre: recuperas ' + heal + ' PV.', 'good'); }
+      else {
+        var heal = Math.ceil(p.maxhp * 0.3);
+        var healed = Math.min(heal, p.maxhp - p.hp);
+        p.hp += healed;
+        log('Una luz cálida sale del cofre: recuperas ' + healed + ' PV.', 'good');
+      }
+      return true;
     }
 
     function drinkPotion(){
@@ -1500,6 +1733,7 @@
       };
     }
     function openShop(){
+      stopAutoRoute(); clearInputQueue();
       shopOpen = true;
       renderShop();
       document.getElementById('shop').hidden = false;
@@ -1559,6 +1793,7 @@
     function score(){ return S.player.gold + S.kills * 15 + (S.floor - 1) * 100 + S.player.lv * 25; }
 
     function gameOver(){
+      stopAutoRoute(); clearInputQueue();
       S.over = true;
       clearSave(); // al morir el guardado se borra: nada de resucitar partidas viejas (v2.11)
       wakeUI(); // la muerte despierta la interfaz (v2.7)
@@ -1613,6 +1848,23 @@
 
     /* ---------- Registro de mensajes ---------- */
     var logEl = document.getElementById('log-list');
+    var LOG_MAX_LINES = 5; // líneas visuales del registro (v2.14)
+    /* Deja el registro en como mucho 5 mensajes y 5 líneas visuales:
+       si los mensajes largos ocupan varias líneas cada uno, retira
+       los más viejos hasta que todo lo que queda quepa ENTERO en
+       las 5 líneas, sin ninguna línea cortada a la mitad. */
+    function pruneLog(){
+      if (!logEl) return;
+      while (logEl.children.length > LOG_MAX_LINES) logEl.removeChild(logEl.lastChild);
+      if (!logEl.firstChild) return;
+      var lh = 0;
+      try{ lh = parseFloat(window.getComputedStyle(logEl.firstChild).lineHeight) || 0; }catch(e){ lh = 0; }
+      if (lh > 0){
+        while (logEl.children.length > 1 && logEl.scrollHeight > lh * LOG_MAX_LINES + 1){
+          logEl.removeChild(logEl.lastChild);
+        }
+      }
+    }
     function log(msg, cls, important){
       // Solo los mensajes importantes despiertan la interfaz (v2.7);
       // los normales (oro, cofres, golpes…) no la tocan.
@@ -1621,7 +1873,7 @@
       li.textContent = msg;
       if (cls) li.className = cls;
       logEl.insertBefore(li, logEl.firstChild);
-      while (logEl.children.length > 4) logEl.removeChild(logEl.lastChild);
+      pruneLog();
     }
     function logClear(){ logEl.innerHTML = ''; }
 
@@ -1633,6 +1885,7 @@
       document.getElementById('hud-hp').textContent = Math.max(0, p.hp) + ' / ' + p.maxhp;
       document.getElementById('hud-hpbar').style.width = Math.max(0, (p.hp / p.maxhp) * 100) + '%';
       document.getElementById('hud-lv').textContent = p.lv;
+      document.getElementById('hud-xp').textContent = 'XP ' + p.xp + '/' + p.xpNext;
       document.getElementById('hud-xpbar').style.width = Math.min(100, (p.xp / p.xpNext) * 100) + '%';
       document.getElementById('hud-floor').textContent = S.floor;
       document.getElementById('hud-gold').textContent = p.gold;
@@ -1640,6 +1893,10 @@
       document.getElementById('hud-pot').textContent = p.potions;
       document.getElementById('turn-label').textContent = 'Turno ' + S.turn;
       document.getElementById('btn-potion').disabled = p.potions <= 0;
+      // El botón dice cuánto cura con números (v2.14): 40% de la vida
+      // máxima, el mismo cálculo que usa drinkPotion().
+      document.getElementById('potion-label').textContent =
+        'Poción · +' + Math.ceil(p.maxhp * 0.4) + ' PV';
       document.getElementById('potion-hint').textContent = 'te quedan ' + p.potions + ' · tecla Q';
     }
 
@@ -1747,33 +2004,61 @@
           ctx.lineWidth = 1;
           ctx.strokeRect(px + .5, py + .5, tile - 1, tile - 1);
           if (isCorr && isDoorway(x, y)){
-            // arco de entrada: dintel y jambas de piedra clara donde
-            // el pasillo desemboca en una sala
-            ctx.fillStyle = 'rgba(146,130,190,0.85)';
-            ctx.fillRect(px, py, tile, Math.max(2, tile * 0.16));
-            ctx.fillRect(px, py, Math.max(2, tile * 0.12), tile * 0.52);
-            ctx.fillRect(px + tile - Math.max(2, tile * 0.12), py, Math.max(2, tile * 0.12), tile * 0.52);
+            // Puerta (v2.14): marco completo y claro donde el pasillo
+            // desemboca en una sala — dintel y jambas de piedra clara
+            // a todo lo alto, umbral de madera cálida abajo y herrajes
+            // dorados — para que se lea como puerta de un vistazo y no
+            // se confunda con el suelo del pasillo. Es solo el marco:
+            // la casilla sigue siendo transitable.
+            var post = Math.max(2, tile * 0.14);
+            ctx.fillStyle = 'rgba(214,188,130,0.95)';
+            ctx.fillRect(px, py, tile, post);
+            ctx.fillRect(px, py, post, tile);
+            ctx.fillRect(px + tile - post, py, post, tile);
+            ctx.fillStyle = 'rgba(146,90,43,0.95)';
+            ctx.fillRect(px + post, py + tile - post, tile - post * 2, post);
+            ctx.fillStyle = 'rgba(255,217,77,0.95)';
+            var hinge = Math.max(2, tile * 0.09);
+            ctx.fillRect(px + post * 0.25, py + tile * 0.3, hinge, hinge);
+            ctx.fillRect(px + tile - post * 0.25 - hinge, py + tile * 0.3, hinge, hinge);
+            ctx.strokeStyle = 'rgba(255,240,200,0.85)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + .5, py + .5, tile - 1, tile - 1);
           }
         }
         if (!visNow){ ctx.fillStyle = 'rgba(4,2,10,0.62)'; ctx.fillRect(px, py, tile, tile); }
       }
 
-      // Escaleras (si se ven o se recuerdan)
-      if (S.seen[S.stairs.y][S.stairs.x]){
+      /* Niebla de guerra (v2.14): nada que el jugador no haya visto
+         se dibuja. Las escaleras solo aparecen si su casilla ya fue
+         explorada (seen; atenuadas si no están en la luz actual);
+         objetos y enemigos SOLO en visión actual (vis), nunca de
+         memoria: un enemigo que salió de la luz desaparece del
+         tablero aunque su casilla siga explorada. */
+      if (S.stairs && S.seen[S.stairs.y][S.stairs.x]){
         drawStairs(S.stairs.x * tile, S.stairs.y * tile, S.vis[S.stairs.y][S.stairs.x]);
       }
-      // Objetos visibles
+      // Objetos: solo en visión actual
       for (var i = 0; i < S.items.length; i++){
         var it = S.items[i];
         if (!S.vis[it.y][it.x]) continue;
         drawItem(it);
       }
-      // Enemigos visibles
+      // Enemigos: solo en visión actual, jamás en lo explorado a oscuras
       for (i = 0; i < S.enemies.length; i++){
         var e = S.enemies[i];
         if (!S.vis[e.y][e.x]) continue;
         drawEnemy(e);
         if (e.flash > 0){ e.flash = 0; }
+      }
+      // Marca del destino de la ruta automática (casilla explorada)
+      if (autoRoute && S.seen[autoRoute.y] && S.seen[autoRoute.y][autoRoute.x]){
+        var mx = (autoRoute.x + .5) * tile, my = (autoRoute.y + .5) * tile;
+        ctx.strokeStyle = 'rgba(240,180,41,0.95)';
+        ctx.lineWidth = Math.max(1.5, tile * 0.06);
+        ctx.beginPath(); ctx.arc(mx, my, tile * 0.34, 0, 7); ctx.stroke();
+        ctx.fillStyle = 'rgba(240,180,41,0.95)';
+        ctx.beginPath(); ctx.arc(mx, my, Math.max(2, tile * 0.08), 0, 7); ctx.fill();
       }
       // Un enemigo parado sobre un cofre no lo tapa: el cofre asoma
       // en miniatura en la esquina de la casilla
@@ -1799,6 +2084,7 @@
       floats = floats.filter(function(f){ return now - f.t0 < 900; });
       for (i = 0; i < floats.length; i++){
         var f = floats[i];
+        if (!S.vis[f.y] || !S.vis[f.y][f.x]) continue; // la niebla tampoco enseña números (v2.14)
         if (!f.t0) f.t0 = now;
         var k = (now - f.t0) / 900;
         ctx.globalAlpha = 1 - k;
@@ -1814,6 +2100,7 @@
     // Casilla de pasillo que desemboca en una sala (suelo que no es
     // de pasillo en alguna dirección): ahí se dibuja el arco.
     function isDoorway(x, y){
+      if (!S.corridors) return false;
       var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
       for (var i = 0; i < 4; i++){
         var nx = x + dirs[i][0], ny = y + dirs[i][1];
@@ -1990,8 +2277,14 @@
       }
       ctx.save();
       ctx.translate(px, py);
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      ctx.beginPath(); ctx.ellipse(c, tile * .88, tile * .3, tile * .09, 0, 0, 7); ctx.fill();
+      // Base roja (v2.14): disco y anillo rojos bajo cada enemigo,
+      // dentro de su casilla, para distinguirlo de un vistazo del
+      // jugador (anillo ámbar) y del suelo.
+      ctx.fillStyle = 'rgba(229,72,77,0.30)';
+      ctx.beginPath(); ctx.ellipse(c, tile * .88, tile * .38, tile * .13, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,45,64,0.95)';
+      ctx.lineWidth = Math.max(1.5, tile * .055);
+      ctx.beginPath(); ctx.ellipse(c, tile * .88, tile * .38, tile * .13, 0, 0, 7); ctx.stroke();
       if (e.kind === 'slime'){
         ctx.fillStyle = '#4ade80';
         ctx.beginPath();
@@ -2111,15 +2404,36 @@
         ctx.lineTo(kx + tile*.17, ky);
         ctx.closePath(); ctx.fill(); ctx.stroke();
       }
-      // barra de vida del enemigo: siempre en los élite, y en el
-      // resto solo cuando está dañado
-      if (e.hp < e.maxhp || e.elite){
-        var wpx = tile * 0.8;
-        var bx = px + (tile - wpx) / 2, by = py + 1;
-        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bx, by, wpx, 4);
-        ctx.fillStyle = e.boss ? '#e5484d' : '#f0b429';
-        ctx.fillRect(bx, by, wpx * Math.max(0, e.hp / e.maxhp), 4);
-      }
+      /* Vida del enemigo SIEMPRE visible (v2.14), no solo al dañarlo
+         o en élites: barra roja arriba de su casilla (relleno según
+         hp/maxhp) y los números hp/maxhp en una pastilla oscura
+         sobre la base roja. Todo dentro de la casilla (clip). */
+      var wpx = tile * 0.84;
+      var bx = px + (tile - wpx) / 2, by = py + Math.max(1, tile * 0.03);
+      var bh = Math.max(4, tile * 0.15);
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillRect(bx - 1, by - 1, wpx + 2, bh + 2);
+      ctx.fillStyle = '#3a0d12';
+      ctx.fillRect(bx, by, wpx, bh);
+      ctx.fillStyle = e.boss ? '#ff2d40' : '#e5484d';
+      ctx.fillRect(bx, by, wpx * Math.max(0, Math.min(1, e.hp / e.maxhp)), bh);
+      var hpText = e.hp + '/' + e.maxhp;
+      // La letra se encoge si los números son largos (pisos hondos),
+      // para que quepan siempre dentro de la casilla.
+      var hpFs = Math.max(6, Math.min(tile * 0.26, (tile * 0.92) / (hpText.length * 0.58)));
+      var pillW = Math.min(tile * 0.94, Math.max(tile * 0.64, hpText.length * hpFs * 0.62 + 6));
+      var pillH = Math.max(9, tile * 0.2);
+      var pillX = px + (tile - pillW) / 2, pillY = py + tile - pillH - Math.max(1, tile * 0.02);
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
+      rr(pillX, pillY, pillW, pillH, pillH / 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,45,64,0.65)';
+      ctx.lineWidth = 1;
+      rr(pillX, pillY, pillW, pillH, pillH / 2); ctx.stroke();
+      ctx.fillStyle = '#ffd7da';
+      ctx.font = '700 ' + hpFs + 'px Spectral, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(hpText, px + c, pillY + pillH / 2 + 0.5);
       ctx.restore();
     }
 
@@ -2143,6 +2457,7 @@
       document.getElementById('menu-new').hidden = !inGame;
     }
     function showMenu(){
+      stopAutoRoute(); clearInputQueue();
       menuOpen = true;
       disarmAllConfirms();
       refreshMenu();
@@ -2162,6 +2477,7 @@
     function openPause(){
       // Con la tienda abierta o en el menú principal la pausa no se abre
       if (!S || !S.started || S.over || shopOpen || menuOpen || paused) return;
+      stopAutoRoute(); clearInputQueue();
       paused = true;
       disarmAllConfirms();
       document.getElementById('pause').hidden = false;
@@ -2175,9 +2491,13 @@
        «Nueva partida» (menú principal) y «Reiniciar partida» (pausa)
        descartan la partida en curso, así que piden confirmación: el
        primer toque arma el botón (su texto pasa a «¿Seguro? Toca de
-       nuevo») y solo un segundo toque dentro de los siguientes 3
-       segundos ejecuta; si el plazo pasa sin segundo toque, el botón
-       se desarma solo y vuelve a su texto normal. */
+       nuevo») y solo un segundo toque dentro de los siguientes 7
+       segundos ejecuta (v2.14: antes caducaba a los 3 s, demasiado
+       pronto); si el plazo pasa sin segundo toque, el botón se
+       desarma solo y vuelve a su texto normal. El plazo es UNA sola
+       constante para todas las rutas: menú, pausa, barra de acciones
+       y la confirmación del botón Actualizar. */
+    var CONFIRM_MS = 7000;
     var confirmTimers = {};
     function disarmConfirm(btn){
       if (!btn || !btn.dataset.armed) return;
@@ -2207,7 +2527,7 @@
           btn.dataset.armed = '1';
           btn.classList.add('armed');
           btn.textContent = '¿Seguro? Toca de nuevo';
-          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
+          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, CONFIRM_MS);
         }
       });
     }
@@ -2264,7 +2584,7 @@
           btn.dataset.armed = '1';
           btn.classList.add('armed');
           btn.textContent = '¿Seguro? Se pierde la partida';
-          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, 3000);
+          confirmTimers[btn.id] = setTimeout(function(){ disarmConfirm(btn); }, CONFIRM_MS);
         }
         return;
       }
@@ -2279,7 +2599,7 @@
        así que exige la misma confirmación en dos toques que el
        «Nueva partida» del menú principal y el «Reiniciar partida» de
        la pausa — primer toque lo arma en rojo («¿Seguro? Toca de
-       nuevo»), segundo toque dentro de 3 s empieza la partida nueva,
+       nuevo»), segundo toque dentro de 7 s empieza la partida nueva,
        y sin partida en curso empieza directo. */
     var btnNew = document.getElementById('btn-new');
     btnNew.dataset.labelHTML = btnNew.innerHTML;
@@ -2292,11 +2612,34 @@
         btnNew.dataset.armed = '1';
         btnNew.classList.add('armed');
         btnNew.innerHTML = '<span>¿Seguro?</span><span class="hint">toca de nuevo</span>';
-        confirmTimers[btnNew.id] = setTimeout(function(){ disarmConfirm(btnNew); }, 3000);
+        confirmTimers[btnNew.id] = setTimeout(function(){ disarmConfirm(btnNew); }, CONFIRM_MS);
       }
     });
-    document.getElementById('btn-potion').addEventListener('click', drinkPotion);
-    document.getElementById('btn-wait').addEventListener('click', waitTurn);
+    /* Botones de acción inmediata sin doble disparo (v2.14): el
+       toque se atiende en pointerdown (respuesta al instante) y el
+       click sintético que el navegador genera después del mismo
+       toque se ignora durante 800 ms, así un solo toque en el mando
+       ya no puede avanzar dos casillas (click + touch). Un click sin
+       pointerdown previo (teclado: Enter/Espacio con el botón
+       enfocado, o ratón sin pointer events) sigue funcionando, y
+       cada toque nuevo de verdad vuelve a contar, encolado en orden
+       por la cola de entrada. */
+    function bindPress(el, action){
+      var lastPointer = 0;
+      el.addEventListener('pointerdown', function(ev){
+        if (ev.isPrimary === false) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        lastPointer = Date.now();
+        ev.preventDefault();
+        action();
+      });
+      el.addEventListener('click', function(){
+        if (Date.now() - lastPointer < 800) return; // click sintético del mismo toque
+        action();
+      });
+    }
+    bindPress(document.getElementById('btn-potion'), function(){ enqueueAction(drinkPotion); });
+    bindPress(document.getElementById('btn-wait'), function(){ enqueueAction(waitTurn); });
     document.getElementById('btn-sound').addEventListener('click', function(){
       soundOn = !soundOn;
       saveSoundPref(); // la preferencia persiste entre sesiones (v2.12)
@@ -2348,10 +2691,9 @@
     });
     var dpadBtns = document.querySelectorAll('.dpad button[data-dir]');
     dpadBtns.forEach(function(b){
-      b.addEventListener('click', function(){
-        var parts = b.getAttribute('data-dir').split(',');
-        tryMove(parseInt(parts[0], 10), parseInt(parts[1], 10));
-      });
+      var parts = b.getAttribute('data-dir').split(',');
+      var dx = parseInt(parts[0], 10), dy = parseInt(parts[1], 10);
+      bindPress(b, function(){ enqueueMove(dx, dy); });
     });
     document.querySelectorAll('.shop-item[data-buy]').forEach(function(b){
       b.addEventListener('click', function(){ buy(b.getAttribute('data-buy')); });
@@ -2360,6 +2702,10 @@
 
     document.addEventListener('keydown', function(ev){
       var k = ev.key;
+      // Con un botón enfocado, Espacio/Enter lo activan a él (click
+      // nativo): no ejecutar además la acción de teclado, o un solo
+      // Espacio esperaría turno Y pulsaría el botón a la vez.
+      if ((k === ' ' || k === 'Enter') && ev.target && ev.target.tagName === 'BUTTON') return;
       // Con la pausa abierta: Esc o P continúa; ninguna otra tecla actúa
       if (paused){
         if (k === 'Escape' || k === 'p' || k === 'P'){ closePause(); ev.preventDefault(); }
@@ -2386,26 +2732,34 @@
         openPause(); ev.preventDefault(); return;
       }
       if (!playing()) return;
+      // Todo pasa por la cola de entrada (v2.14): teclear rápido ya
+      // no pierde pasos; se ejecutan en orden, paso a paso.
       var moved = true;
-      if (k === 'ArrowUp' || k === 'w' || k === 'W') tryMove(0, -1);
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') tryMove(0, 1);
-      else if (k === 'ArrowLeft' || k === 'a' || k === 'A') tryMove(-1, 0);
-      else if (k === 'ArrowRight' || k === 'd' || k === 'D') tryMove(1, 0);
-      else if (k === 'q' || k === 'Q') drinkPotion();
-      else if (k === ' ' || k === '.') waitTurn();
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') enqueueMove(0, -1, ev.repeat);
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') enqueueMove(0, 1, ev.repeat);
+      else if (k === 'ArrowLeft' || k === 'a' || k === 'A') enqueueMove(-1, 0, ev.repeat);
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') enqueueMove(1, 0, ev.repeat);
+      else if (k === 'q' || k === 'Q') enqueueAction(drinkPotion, ev.repeat);
+      else if (k === ' ' || k === '.') enqueueAction(waitTurn, ev.repeat);
       else moved = false;
       if (moved) ev.preventDefault();
     });
 
-    // Toque en casilla vecina para moverse
+    /* Toque en el tablero (v2.14): casilla vecina = un paso (mover,
+       atacar o abrir cofre, como siempre); la propia casilla =
+       esperar; cualquier otra casilla ya explorada = ruta
+       automática hasta ella. Todo lo manual pasa por la cola y
+       cancela la ruta que hubiera en curso. */
     canvas.addEventListener('pointerdown', function(ev){
+      if (ev.isPrimary === false) return;
       if (!playing()) return;
       var rect = canvas.getBoundingClientRect();
       var tx = camX + Math.floor((ev.clientX - rect.left - offX) / tile);
       var ty = camY + Math.floor((ev.clientY - rect.top - offY) / tile);
       var dx = tx - S.player.x, dy = ty - S.player.y;
-      if (Math.abs(dx) + Math.abs(dy) === 1) tryMove(dx, dy);
-      else if (dx === 0 && dy === 0) waitTurn();
+      if (Math.abs(dx) + Math.abs(dy) === 1) enqueueMove(dx, dy);
+      else if (dx === 0 && dy === 0) enqueueAction(waitTurn);
+      else startAutoRoute(tx, ty);
     });
 
     /* ---------- Arranque ---------- */
