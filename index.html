@@ -116,7 +116,8 @@
          opacidad SOLO mientras el jugador está en movimiento (para
          no tapar la mazmorra al cruzarla); quieto se ven enteros
          siempre, y despiertan al instante con daño, un mensaje
-         importante, el botón ojo, cualquier tecla o el ratón
+         importante, el botón ojo, cualquier tecla que no sea de
+         movimiento (v2.16) o el ratón
          encima (ver wakeUI). La salida es lenta y suave; el regreso
          es casi instantáneo porque al quitarse la clase manda la
          transición corta de la regla base. Con la vida baja (≤30%)
@@ -125,6 +126,14 @@
       .hud, .log{ transition:opacity .15s ease; }
       body.ui-idle .hud, body.ui-idle .log{ opacity:.13; transition:opacity .9s ease; }
       .stat.hp .v{ color:#ff8f93; }
+      /* Aviso persistente de vida baja en el HUD (v2.16): el aviso
+         del registro solo salta al cruzar el umbral con un golpe;
+         esta línea vive en el HUD mientras la vida siga baja. */
+      .hud-warn{
+        flex-basis:100%; color:#ff8f93; font-weight:700; font-size:.86rem;
+        letter-spacing:.02em; text-shadow:0 1px 2px #000;
+      }
+      .hud-warn[hidden]{ display:none; }
       .stat.gold .v{ color:var(--gold); }
       .stat.floor .v{ color:var(--arcane); }
       .hpbar{
@@ -451,6 +460,7 @@
           <span class="v" id="hud-hp">20 / 20</span>
           <div class="hpbar"><i id="hud-hpbar"></i></div>
         </div>
+        <div class="hud-warn" id="hud-warn" hidden></div>
         <div class="stat">
           <span class="k">Nivel</span>
           <span class="v" id="hud-lv">1</span> <span class="xp-num" id="hud-xp">XP 0/30</span>
@@ -602,7 +612,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.15';
+    var GAME_VERSION = 'v2.16';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -1375,24 +1385,29 @@
     function computeDoors(map, corridors){
       var doors = {};
       if (!corridors) return doors;
+      var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
       var cand = {}, keys = [];
       for (var key in corridors){
         if (!Object.prototype.hasOwnProperty.call(corridors, key)) continue;
         var parts = key.split(',');
         var cx = parseInt(parts[0], 10), cy = parseInt(parts[1], 10);
         if (!inBounds(cx, cy) || map[cy][cx] !== 0) continue;
-        var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+        // Vecinas de pasillo y de sala de cada candidata (v2.16):
+        // sirven para puntuarla y para detectar salientes ciegos.
+        var corrN = 0, roomN = 0;
         for (var i = 0; i < 4; i++){
           var nx = cx + dirs[i][0], ny = cy + dirs[i][1];
-          if (inBounds(nx, ny) && map[ny][nx] === 0 && !corridors[nx + ',' + ny]){
-            cand[key] = { x:cx, y:cy };
-            keys.push(key);
-            break;
-          }
+          if (!inBounds(nx, ny) || map[ny][nx] !== 0) continue;
+          if (corridors[nx + ',' + ny]) corrN++; else roomN++;
+        }
+        if (roomN > 0){
+          cand[key] = { x:cx, y:cy, corrN:corrN, roomN:roomN };
+          keys.push(key);
         }
       }
       // Agrupar candidatas contiguas (4 direcciones) y quedarse con
       // una por grupo: jamás dos casillas de puerta pegadas.
+      var picks = [];
       var used = {};
       for (var k = 0; k < keys.length; k++){
         if (used[keys[k]]) continue;
@@ -1402,22 +1417,47 @@
           var cur = queue.pop();
           group.push(cur);
           for (var j = 0; j < 4; j++){
-            var gx = cur.x + [[1,0],[-1,0],[0,1],[0,-1]][j][0];
-            var gy = cur.y + [[1,0],[-1,0],[0,1],[0,-1]][j][1];
+            var gx = cur.x + dirs[j][0];
+            var gy = cur.y + dirs[j][1];
             var gk = gx + ',' + gy;
             if (cand[gk] && !used[gk]){ used[gk] = true; queue.push(cand[gk]); }
           }
         }
+        // Salientes ciegos fuera (v2.16): una candidata sin NINGUNA
+        // vecina de pasillo es un saliente de una sola casilla que
+        // asoma de la pared; su marco se leía como puerta ciega.
+        // Solo se descartan si el grupo tiene candidatas de verdad.
+        var real = group.filter(function(g){ return g.corrN > 0; });
+        var pool = real.length ? real : group;
         var mx = 0, my = 0;
-        group.forEach(function(g){ mx += g.x; my += g.y; });
-        mx /= group.length; my /= group.length;
-        var bestG = group[0], bestGd = Infinity;
-        group.forEach(function(g){
+        pool.forEach(function(g){ mx += g.x; my += g.y; });
+        mx /= pool.length; my /= pool.length;
+        // Gana la candidata del flujo principal del pasillo (más
+        // vecinas de pasillo, luego más de sala); el centro del
+        // grupo solo desempata (v2.16).
+        var bestG = pool[0], bestScore = -Infinity, bestGd = Infinity;
+        pool.forEach(function(g){
+          var score = g.corrN * 10 + g.roomN;
           var gd = Math.abs(g.x - mx) + Math.abs(g.y - my);
-          if (gd < bestGd){ bestGd = gd; bestG = g; }
+          if (score > bestScore || (score === bestScore && gd < bestGd)){
+            bestScore = score; bestGd = gd; bestG = g;
+          }
         });
-        doors[bestG.x + ',' + bestG.y] = true;
+        picks.push({ x:bestG.x, y:bestG.y, size:group.length });
       }
+      // Separación mínima entre puertas (v2.16): dos grupos vecinos
+      // podían dejar marcos a 2 casillas, pegados a la vista. Si
+      // dos elegidas quedan a distancia Manhattan ≤2, se queda la
+      // del grupo mayor y la otra se descarta.
+      picks.sort(function(a, b){ return b.size - a.size; });
+      var kept = [];
+      picks.forEach(function(pk){
+        for (var i = 0; i < kept.length; i++){
+          if (Math.abs(kept[i].x - pk.x) + Math.abs(kept[i].y - pk.y) <= 2) return;
+        }
+        kept.push(pk);
+        doors[pk.x + ',' + pk.y] = true;
+      });
       return doors;
     }
 
@@ -2086,7 +2126,7 @@
            vigilante quita la clase en su siguiente pasada.
          - Despiertan al instante (wakeUI) al recibir daño, con un
            mensaje importante del registro, con el botón 👁, con
-           CUALQUIER TECLA y con el ratón ENCIMA del HUD o del
+           cualquier tecla QUE NO SEA DE MOVIMIENTO (v2.16) y con el ratón ENCIMA del HUD o del
            registro (uiHover, por coordenadas: ambos dejan pasar
            los toques al tablero y no reciben eventos propios).
          - Empezar a moverse desde el reposo también despierta
@@ -2145,6 +2185,9 @@
       // Solo los mensajes importantes despiertan la interfaz (v2.7);
       // los normales (oro, cofres, golpes…) no la tocan.
       if (important) wakeUI();
+      // Entradas largas fuera (v2.16): rutas y tienda podían soltar
+      // frases que ocupaban media caja y expulsaban a las demás.
+      if (msg && msg.length > 110) msg = msg.slice(0, 107) + '…';
       var li = document.createElement('li');
       li.textContent = msg;
       if (cls) li.className = cls;
@@ -2167,6 +2210,19 @@
       document.getElementById('hud-gold').textContent = p.gold;
       document.getElementById('hud-ad').textContent = p.atk + ' · ' + p.def;
       document.getElementById('hud-pot').textContent = p.potions;
+      // Aviso persistente de vida baja en el HUD (v2.16): el del
+      // registro solo salta al cruzar el umbral con un golpe; esta
+      // línea se queda visible mientras la vida siga baja.
+      var warnEl = document.getElementById('hud-warn');
+      if (warnEl){
+        if (p.hp > 0 && p.hp <= p.maxhp * 0.3){
+          warnEl.textContent = '⚠ ¡Vida baja! ' + Math.max(0, p.hp) + '/' + p.maxhp +
+            (p.potions > 0 ? ' — bebe una poción (Q).' : ' — sin pociones: busca curación o la tienda.');
+          warnEl.hidden = false;
+        } else {
+          warnEl.hidden = true;
+        }
+      }
       document.getElementById('turn-label').textContent = 'Turno ' + S.turn;
       document.getElementById('btn-potion').disabled = p.potions <= 0;
       // El botón dice cuánto cura con números (v2.14): 40% de la vida
@@ -3033,7 +3089,13 @@
     document.getElementById('shop-btn').addEventListener('click', closeShop);
 
     document.addEventListener('keydown', function(ev){
-      wakeUI(); // cualquier tecla despierta la interfaz (v2.15)
+      // Las teclas de movimiento ya NO despiertan la interfaz
+      // (v2.16): caminar con el teclado la mantenía siempre despierta
+      // y el desvanecimiento en movimiento no se veía nunca. El daño
+      // y los mensajes importantes siguen despertándola igual.
+      var moveKeys = { ArrowUp:1, ArrowDown:1, ArrowLeft:1, ArrowRight:1,
+                       w:1, a:1, s:1, d:1, W:1, A:1, S:1, D:1 };
+      if (!moveKeys[ev.key]) wakeUI();
       var k = ev.key;
       // Con un botón enfocado, Espacio/Enter lo activan a él (click
       // nativo): no ejecutar además la acción de teclado, o un solo
