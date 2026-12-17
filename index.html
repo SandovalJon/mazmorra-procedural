@@ -612,7 +612,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.16';
+    var GAME_VERSION = 'v2.17';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -1623,9 +1623,16 @@
     function waitTurn(){ if (!playing()) return; endTurn(); }
 
     function endTurn(){
-      // Empezar a moverse tras un rato quieto despierta la interfaz
-      // (v2.15): el desvanecimiento solo corre en movimiento seguido.
-      if (Date.now() - lastActionAt > 1500) wakeUI();
+      // Sin despertar aquí (v2.17): la v2.15 despertaba la interfaz
+      // al «empezar a moverse tras un rato quieto» (>1,5 s sin
+      // acción), y al paso humano normal casi cada paso cuenta como
+      // arranque: el HUD revivía con CADA paso de teclado y el
+      // desvanecimiento no se veía nunca (revisión de Desi en
+      // v2.16). No hace falta: el vigilante solo desvanece con
+      // movimiento SOSTENIDO (ruta, cola o un turno hace <1 s)
+      // durante 3,5 s desde el último despertar de verdad (daño,
+      // aviso importante, ojo, tecla no de movimiento, ratón), así
+      // que un paso suelto jamás apaga la interfaz por sí solo.
       lastActionAt = Date.now();
       S.turn++;
       enemiesAct();
@@ -2129,8 +2136,10 @@
            cualquier tecla QUE NO SEA DE MOVIMIENTO (v2.16) y con el ratón ENCIMA del HUD o del
            registro (uiHover, por coordenadas: ambos dejan pasar
            los toques al tablero y no reciben eventos propios).
-         - Empezar a moverse desde el reposo también despierta
-           (endTurn): un paso suelto nunca apaga la interfaz.
+         - Empezar a moverse NO despierta (v2.17): un paso suelto
+           nunca apaga la interfaz porque el desvanecimiento exige
+           movimiento sostenido; despertar en cada arranque hacía
+           que el HUD reviviera con cada paso de teclado.
          - Con la vida baja (≤30%) no se desvanecen nunca, y fuera
            de partida (menú, pausa, tienda, muerte) tampoco. */
     var lastWake = Date.now();
