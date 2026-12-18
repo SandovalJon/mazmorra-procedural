@@ -612,7 +612,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.19';
+    var GAME_VERSION = 'v2.20';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -949,6 +949,9 @@
     var stairsArmUntil = 0; // confirmación de bajada armada hasta este instante (v2.15)
     var floorStartTurn = 0; // turno en que empezó el piso actual (v2.19)
     var lastStairsHint = -9999; // último turno del aviso de dirección a las escaleras (v2.19)
+    var minimapOn = true; // minimapa de lo explorado, tecla M (v2.20)
+    var shakeUntil = 0; // sacudida de pantalla al recibir daño, hasta este instante (v2.20)
+    var playerFlashUntil = 0; // destello rojo del héroe al recibir daño (v2.20)
     var inputQueue = [];  // cola de acciones tecleadas/tocadas (v2.14)
     var inputTimer = null; // temporizador que drena la cola paso a paso
 
@@ -1883,6 +1886,19 @@
         log('Derrotas ' + artAl(foe) + foe.name + ': +' + foe.xp + ' XP' + (g ? ', +' + g + ' oro.' : '.'), 'good');
         gainXP(foe.xp);
         if (foe.boss) log('¡El Señor de la Mazmorra ha caído! Escaleras libres.', 'loot');
+        // Botín (v2.20): el jefe restaura el 30% de la vida máxima y
+        // deja una poción en su casilla (el piso 5 dejaba al héroe
+        // seco tras la pelea); cualquier otro enemigo puede dejar
+        // una poción al morir (12%).
+        if (foe.boss){
+          var healBoss = Math.ceil(p.maxhp * 0.3);
+          p.hp = Math.min(p.maxhp, p.hp + healBoss);
+          addFloat(p.x, p.y, '+' + healBoss, '#57cc99');
+          log('El corazón del Señor te restaura ' + healBoss + ' PV.', 'good');
+          if (!itemAt(foe.x, foe.y)) S.items.push({ x: foe.x, y: foe.y, type: 'potion' });
+        } else if (chance(0.12) && !itemAt(foe.x, foe.y)){
+          S.items.push({ x: foe.x, y: foe.y, type: 'potion' });
+        }
       } else {
         log('Golpeas ' + artAl(foe) + foe.name + ': −' + d + ' PV (quedan ' + foe.hp + ').');
       }
@@ -1957,6 +1973,8 @@
               var d = dmgRoll(e.atk, p.def);
               var hpBefore = p.hp;
               p.hp -= d;
+              shakeUntil = Date.now() + 180; // sacudida al recibir daño (v2.20)
+              playerFlashUntil = Date.now() + 220; // destello rojo del héroe (v2.20)
               wakeUI(); // recibir daño despierta la interfaz (v2.7)
               addFloat(p.x, p.y, '-' + d, '#ff8f93');
               sfx.hurt();
@@ -2396,7 +2414,13 @@
       var flicker = 0.92 + Math.random() * 0.08;
       // Todo se dibuja en coordenadas del mapa; la cámara desplaza la vista
       ctx.save();
-      ctx.translate(offX - camX * tile, offY - camY * tile);
+      var shX = 0, shY = 0;
+      if (Date.now() < shakeUntil){
+        var shk = (shakeUntil - Date.now()) / 180;
+        shX = (Math.random() * 2 - 1) * 4 * shk;
+        shY = (Math.random() * 2 - 1) * 4 * shk;
+      }
+      ctx.translate(offX - camX * tile + shX, offY - camY * tile + shY);
 
       for (var y = camY; y < camY + viewH; y++) for (var x = camX; x < camX + viewW; x++){
         if (!S.seen[y][x]) continue;
@@ -2518,6 +2542,46 @@
         ctx.globalAlpha = 1;
       }
       ctx.restore();
+      drawOverlays();
+    }
+
+    /* Elementos en coordenadas de pantalla (v2.20): la viñeta de
+       vida baja y el minimapa de lo explorado. */
+    function drawOverlays(){
+      if (S.started && !S.over && lowHP()){
+        var pulse = 0.25 + 0.18 * Math.sin(Date.now() / 280);
+        var grd = ctx.createRadialGradient(viewPxW / 2, viewPxH / 2, Math.min(viewPxW, viewPxH) * 0.42,
+                                           viewPxW / 2, viewPxH / 2, Math.max(viewPxW, viewPxH) * 0.72);
+        grd.addColorStop(0, 'rgba(200,30,40,0)');
+        grd.addColorStop(1, 'rgba(200,30,40,' + pulse.toFixed(3) + ')');
+        ctx.fillStyle = grd;
+        ctx.fillRect(0, 0, viewPxW, viewPxH);
+      }
+      if (!minimapOn || !S.map || !S.started) return;
+      var ms = 3, mw = W * ms, mh = H * ms;
+      var mx = viewPxW - mw - 12, my = 12;
+      ctx.fillStyle = 'rgba(5,3,12,0.72)';
+      ctx.fillRect(mx - 4, my - 4, mw + 8, mh + 8);
+      ctx.strokeStyle = 'rgba(150,130,220,0.5)'; ctx.lineWidth = 1;
+      ctx.strokeRect(mx - 4.5, my - 4.5, mw + 9, mh + 9);
+      for (var y = 0; y < H; y++) for (var x = 0; x < W; x++){
+        if (!S.seen[y][x]) continue;
+        ctx.fillStyle = S.map[y][x] === 1 ? 'rgba(120,105,170,0.55)' : 'rgba(70,60,110,0.85)';
+        ctx.fillRect(mx + x * ms, my + y * ms, ms, ms);
+      }
+      if (S.stairs && S.seen[S.stairs.y] && S.seen[S.stairs.y][S.stairs.x]){
+        ctx.fillStyle = '#ffd94d';
+        ctx.fillRect(mx + S.stairs.x * ms - 1, my + S.stairs.y * ms - 1, ms + 2, ms + 2);
+      }
+      for (var i = 0; i < S.enemies.length; i++){
+        var e = S.enemies[i];
+        if (S.vis[e.y] && S.vis[e.y][e.x]){
+          ctx.fillStyle = '#ff5560';
+          ctx.fillRect(mx + e.x * ms, my + e.y * ms, ms, ms);
+        }
+      }
+      ctx.fillStyle = '#7dd069';
+      ctx.fillRect(mx + S.player.x * ms - 1, my + S.player.y * ms - 1, ms + 2, ms + 2);
     }
 
     // Puerta: solo las casillas calculadas al generar el piso
@@ -2694,6 +2758,11 @@
       ctx.fillStyle = '#dfe6f2'; ctx.fillRect(-tile*.03, -tile*.3, tile*.06, tile*.34);
       ctx.fillStyle = '#ffd94d'; ctx.fillRect(-tile*.11, tile*.04, tile*.22, tile*.05);
       ctx.restore();
+      // destello rojo al recibir daño (v2.20)
+      if (Date.now() < playerFlashUntil){
+        ctx.fillStyle = 'rgba(255,60,70,0.45)';
+        ctx.beginPath(); ctx.arc(px + c, py + tile * .5, tile * .42, 0, 7); ctx.fill();
+      }
       // anillo de selección
       ctx.strokeStyle = 'rgba(240,180,41,0.65)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.ellipse(px + c, py + tile * .87, tile * .32, tile * .11, 0, 0, 7); ctx.stroke();
@@ -3204,6 +3273,7 @@
       if ((k === 'Escape' || k === 'p' || k === 'P') && S && S.started && !S.over){
         openPause(); ev.preventDefault(); return;
       }
+      if (k === 'm' || k === 'M'){ minimapOn = !minimapOn; draw(); ev.preventDefault(); return; }
       if (!playing()) return;
       // Todo pasa por la cola de entrada (v2.14): teclear rápido ya
       // no pierde pasos; se ejecutan en orden, paso a paso.
