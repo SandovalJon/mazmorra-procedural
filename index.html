@@ -612,7 +612,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.17';
+    var GAME_VERSION = 'v2.18';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -2127,8 +2127,9 @@
          - El HUD y el registro SOLO se desvanecen (clase ui-idle,
            ~13%) mientras el jugador ESTÁ EN MOVIMIENTO: ruta
            automática en curso, cola de entrada trabajando o un
-           turno ejecutado hace menos de ~1 s, y solo si ese
-           movimiento lleva ya ~3,5 s sin un despertar (lastWake).
+           turno ejecutado hace menos de ~2,5 s (v2.18), y solo si
+           ese movimiento es SOSTENIDO desde hace ≥3 s
+           (movingSince) y el último despertar fue hace ≥1,5 s.
          - Quieto, la interfaz se ve ENTERA siempre: al parar, el
            vigilante quita la clase en su siguiente pasada.
          - Despiertan al instante (wakeUI) al recibir daño, con un
@@ -2152,11 +2153,25 @@
     function lowHP(){
       return !!(S && S.player && S.player.maxhp > 0 && S.player.hp <= S.player.maxhp * 0.3);
     }
+    var movingSince = 0; // desde cuándo el movimiento es sostenido (v2.18)
     setInterval(function(){
+      var now = Date.now();
+      // Movimiento sostenido (v2.18): la ventana de «turno reciente»
+      // pasa de 1 s a 2,5 s — al paso humano normal (un paso cada
+      // 1–2 s) el movimiento parpadeaba a falso entre paso y paso y
+      // la atenuación podía tardar más de 90 s en llegar (revisión
+      // de Desi en v2.17). Ahora se mide el movimiento SOSTENIDO con
+      // movingSince: la interfaz se atenúa tras 3 s caminando sin
+      // parar, y un paso suelto jamás la apaga (su movimiento muere
+      // a los 2,5 s, antes de cumplir los 3 s). Tras un despertar
+      // (daño, aviso…) se respeta un respiro de 1,5 s.
       var moving = !!autoRoute || inputQueue.length > 0 || !!inputTimer ||
-                   (Date.now() - lastActionAt < 1000);
+                   (now - lastActionAt < 2500);
+      if (moving){ if (!movingSince) movingSince = now; }
+      else movingSince = 0;
       var idle = playing() && !lowHP() && moving && !uiHover &&
-                 (Date.now() - lastWake >= 3500);
+                 movingSince && (now - movingSince >= 3000) &&
+                 (now - lastWake >= 1500);
       document.body.classList.toggle('ui-idle', idle);
     }, 400);
     // El ratón sobre el HUD o el registro despierta la interfaz:
