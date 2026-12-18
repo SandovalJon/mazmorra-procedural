@@ -612,7 +612,7 @@
     "use strict";
     /* Versión del juego: se cambia SOLO aquí en cada publicación.
        Se muestra al pie del menú principal y del menú de pausa. */
-    var GAME_VERSION = 'v2.18';
+    var GAME_VERSION = 'v2.19';
     Array.prototype.forEach.call(document.querySelectorAll('.game-version'), function(el){
       el.textContent = GAME_VERSION;
     });
@@ -947,6 +947,8 @@
     var menuOpen = true;  // menú principal visible (así abre el juego)
     var autoRoute = null; // ruta automática en curso {x,y,tx,ty,timer} (v2.14)
     var stairsArmUntil = 0; // confirmación de bajada armada hasta este instante (v2.15)
+    var floorStartTurn = 0; // turno en que empezó el piso actual (v2.19)
+    var lastStairsHint = -9999; // último turno del aviso de dirección a las escaleras (v2.19)
     var inputQueue = [];  // cola de acciones tecleadas/tocadas (v2.14)
     var inputTimer = null; // temporizador que drena la cola paso a paso
 
@@ -1120,6 +1122,7 @@
       shopOpen = !!d.shopOpen;
       paused = false;
       menuOpen = true;
+      floorStartTurn = d.turn; lastStairsHint = d.turn; // aviso de escaleras (v2.19)
       document.getElementById('shop').hidden = !shopOpen;
       if (shopOpen) renderShop();
       document.getElementById('pause').hidden = true;
@@ -1233,6 +1236,7 @@
       S.map = map; S.seen = seen; S.vis = vis; S.corridors = corridors;
       S.doors = computeDoors(map, corridors); // puertas reales, sin racimos (v2.15)
       stairsArmUntil = 0; // piso nuevo: ninguna bajada a medias
+      floorStartTurn = S.turn; lastStairsHint = -9999; // aviso de escaleras (v2.19)
 
       // Jugador en la primera sala; escaleras en la sala MÁS LEJANA
       // de la inicial (v2.15): antes caían en la última sala creada
@@ -1572,7 +1576,16 @@
       if (inputTimer || !inputQueue.length) return;
       if (!playing()){ clearInputQueue(); return; }
       var action = inputQueue.shift();
-      action();
+      try{ action(); }
+      catch(e){
+        // Red de seguridad (v2.19): un paso que tropieza por dentro
+        // no debe dejar la entrada muerta; se limpia la cola y el
+        // héroe sigue bajo el control del jugador.
+        clearInputQueue(); stopAutoRoute();
+        log('Algo se atascó en ese paso; la mazmorra se recupera sola.', 'bad');
+        updateHUD(); draw();
+        return;
+      }
       if (!playing()){ clearInputQueue(); return; }
       // Enfriamiento tras CADA acción, aunque la cola quede vacía en
       // este instante: las teclas/toques que lleguen en los próximos
@@ -1634,6 +1647,18 @@
       // aviso importante, ojo, tecla no de movimiento, ratón), así
       // que un paso suelto jamás apaga la interfaz por sí solo.
       lastActionAt = Date.now();
+      // Aviso de dirección a las escaleras (v2.19): si el piso lleva
+      // más de 120 turnos sin que se vean, el registro orienta cada
+      // 60 turnos. Responde al «no me aparecen» de las pruebas de
+      // Desi: las escaleras existen siempre, pero la niebla las
+      // esconde bien y la ruta automática no entra en lo inexplorado.
+      if (S.stairs && !(S.seen[S.stairs.y] && S.seen[S.stairs.y][S.stairs.x]) &&
+          S.turn - floorStartTurn > 120 && S.turn - lastStairsHint >= 60){
+        lastStairsHint = S.turn;
+        var sdx = Math.sign(S.stairs.x - S.player.x), sdy = Math.sign(S.stairs.y - S.player.y);
+        var sdir = (sdy < 0 ? 'norte' : sdy > 0 ? 'sur' : '') + (sdx < 0 ? 'oeste' : sdx > 0 ? 'este' : '');
+        if (sdir) log('Hueles una corriente de aire frío: las escaleras deben de estar hacia el ' + sdir + '.', 'loot');
+      }
       S.turn++;
       enemiesAct();
       pruneEnemies();
@@ -1766,8 +1791,8 @@
       // Las rutas largas caminan más rápido (v2.15): a 160 ms por
       // paso, cruzar el mapa entero se hacía eterno.
       var stepMs = best.length >= 16 ? 70 : (best.length >= 8 ? 110 : 160);
-      autoRoute.timer = setInterval(stepAutoRoute, stepMs);
-      stepAutoRoute(); // primer paso al instante
+      autoRoute.timer = setInterval(stepAutoRouteSafe, stepMs);
+      stepAutoRouteSafe(); // primer paso al instante
       return true;
     }
     function stepAutoRoute(){
@@ -1820,6 +1845,19 @@
       if (enemyAdjacentToPlayer()){
         stopAutoRoute();
         log('Ruta detenida: un enemigo está al lado.', 'bad');
+        draw();
+      }
+    }
+
+    /* Envoltura con red (v2.19): si un paso de la ruta tropieza por
+       dentro, la ruta se detiene con aviso en vez de dejar el
+       temporizador repitiendo el mismo tropiezo para siempre con la
+       ruta «viva» pero sin avanzar. */
+    function stepAutoRouteSafe(){
+      try{ stepAutoRoute(); }
+      catch(e){
+        stopAutoRoute();
+        log('La ruta se detuvo por un tropiezo interno; sigues en control.', 'bad');
         draw();
       }
     }
@@ -2174,6 +2212,22 @@
                  (now - lastWake >= 1500);
       document.body.classList.toggle('ui-idle', idle);
     }, 400);
+    /* Reconciliación de estado (v2.19): las banderas de panel
+       (menú/tienda/pausa) y la visibilidad real de los paneles
+       deben coincidir siempre; si algún día se desincronizaran, el
+       héroe quedaría sin respuesta sin ver panel alguno (la forma
+       del bloqueo que reportó Desi en la v2.18, nunca reproducido
+       en las pruebas). Este vigilante las vuelve a casar dos veces
+       por segundo: cualquier desajuste se cura solo. */
+    setInterval(function(){
+      if (!S || !S.started || S.over) return;
+      var mv = !document.getElementById('menu').hidden;
+      var sv = !document.getElementById('shop').hidden;
+      var pv = !document.getElementById('pause').hidden;
+      if (menuOpen !== mv) menuOpen = mv;
+      if (shopOpen !== sv) shopOpen = sv;
+      if (paused !== pv) paused = pv;
+    }, 500);
     // El ratón sobre el HUD o el registro despierta la interfaz:
     // se comprueba por coordenadas porque ambos elementos dejan
     // pasar los eventos al tablero (pointer-events: none).
